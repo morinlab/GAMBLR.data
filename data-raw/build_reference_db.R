@@ -198,6 +198,16 @@ featured_genes <- if (file.exists(featured_file)) {
 not_curated <- setdiff(featured_genes$gene, gene_entity$gene)
 if (length(not_curated)) message("Featured genes in no curated gene list: ", paste(not_curated, collapse = ", "))
 
+# --- gene groups: sets of genes Lymphopedia covers on one page, not as gene pages (e.g. the IGH constant genes) -----
+# (LLMPP resources/curated/lymphopedia_gene_groups.tsv; the bundle stores all their mutations)
+groups_file <- file.path(curated_dir, "lymphopedia_gene_groups.tsv")
+gene_groups <- if (file.exists(groups_file)) {
+  suppressWarnings(read_tsv(groups_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(group, slug, position = as.integer(position), gene = trimws(gene), note = na_if(note, "")) |>
+    filter(!is.na(gene), nzchar(gene))
+} else tibble(group = character(0), slug = character(0), position = integer(0), gene = character(0), note = character(0))
+stopifnot(!anyDuplicated(gene_groups[, c("slug", "gene")]))
+
 # --- gene biotypes: which curated genes have no protein-coding sequence (lncRNAs, miRNAs) ---------------------------
 # from Ensembl, fetched once into data-raw/gene_biotypes.tsv so the build needs no network; tools count "any mutation in
 # the gene" for the non-coding ones instead of coding mutations
@@ -220,6 +230,7 @@ dbWriteTable(con, "citations", as.data.frame(citations), overwrite = TRUE)
 dbWriteTable(con, "classifier_genes", as.data.frame(classifier_genes), overwrite = TRUE)
 dbWriteTable(con, "gene_biotypes", as.data.frame(gene_biotypes), overwrite = TRUE)
 dbWriteTable(con, "featured_genes", as.data.frame(featured_genes), overwrite = TRUE)
+dbWriteTable(con, "gene_groups", as.data.frame(gene_groups), overwrite = TRUE)
 dbWriteTable(con, "build_info", data.frame(
   key   = c("source", "source_version", "built_at", "builder"),
   value = c("LLMPP resources/curated", llmpp_version,

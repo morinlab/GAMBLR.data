@@ -127,7 +127,10 @@ site_genes <- local({
     # curated extras (LLMPP lymphopedia_featured_genes.tsv), e.g. tier 2 genes Lymphopedia features
     featured <- if ("featured_genes" %in% DBI::dbListTables(con)) DBI::dbGetQuery(con, "SELECT gene FROM featured_genes")$gene
                 else character(0)
-    unique(c(tier1, ashm, ifelse(ashm == "MIR142HG", "MIR142", ashm), classifier, featured))
+    # genes of Lymphopedia's group pages (LLMPP lymphopedia_gene_groups.tsv), e.g. the IGH constant genes
+    grouped <- if ("gene_groups" %in% DBI::dbListTables(con)) DBI::dbGetQuery(con, "SELECT gene FROM gene_groups")$gene
+               else character(0)
+    unique(c(tier1, ashm, ifelse(ashm == "MIR142HG", "MIR142", ashm), classifier, featured, grouped))
 })
 all_lymphoma_genes <- GAMBLR.utils::expand_gene_aliases(unique(c(lymphoma_genes_comprehensive$Gene, site_genes)))
 
