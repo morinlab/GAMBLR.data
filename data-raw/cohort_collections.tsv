@@ -1,0 +1,29 @@
+cohort	pathology	collection	exclude_reason
+BL_Adult		BLGSP adult BL	
+BL_Pediatric		BLGSP pediatric BL	
+BL_cell_lines		BL cell lines	
+DLBCL_Gascoyne		BC Cancer	
+DLBCL_GenomeCanada		BC Cancer	
+DLBCL_HTMCP		HTMCP	
+DLBCL_ICGC		ICGC MALY-DE	
+DLBCL_LSARP_Trios		BC Cancer	
+DLBCL_Marra		BC Cancer	
+DLBCL_cell_lines		DLBCL cell lines	
+FL_GenomeCanada		BC Cancer	
+FL_ICGC		ICGC MALY-DE	
+FL_Kridel		BC Cancer	
+MALY_Other_ICGC		ICGC MALY-DE	
+NCI_DLBCL_Golub		Mayo/Broad	
+NCI_DLBCL_Golub	PMBCL	Mayo/Broad	pathology of these cases under review; left out for now (2026-11-28)
+POG		BC Cancer	
+dlbcl_chapuy		Broad	
+dlbcl_reddy		Duke	
+dlbcl_schmitz		NCI	
+tFL_LSARP_Trios		BC Cancer	
+MCL_Barcelona		Barcelona	
+MCL_CellLines		MCL cell lines	
+MCL_Morin		BC Cancer	
+MCL_Morin-exomes		BC Cancer	
+FL_Ott		German Lymphoma Alliance	
+BL_UK_Pediatric		Newcastle	
+BL_ICGC		ICGC MALY-DE	

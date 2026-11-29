@@ -72,11 +72,11 @@ cat("\n== indexes present ==\n")
 # this check always failed regardless of any other change. Fixed here to
 # assert indexes that actually exist.
 idx <- dbGetQuery(con, "SELECT name FROM sqlite_master WHERE type='index'")$name
-for (i in c("idx_maf_pos","idx_maf_sample","idx_maf_pipe","idx_maf_mutation_id",
+for (i in c("idx_maf_pos","idx_maf_sample","idx_maf_mutation_id",
             "idx_seg_sample",
             "idx_bedpe_sample","idx_bedpe_pos_a","idx_bedpe_pos_b",
             "idx_study_sample","idx_study_study",
-            "idx_vp_pipe","idx_vp_mutation_id","idx_outcomes_patient"))
+            "idx_vp_mutation_id","idx_outcomes_patient"))
   check(i %in% idx, sprintf("index %s", i))
 
 cat("\n== patient_outcomes ==\n")
@@ -114,6 +114,29 @@ if ("build_info" %in% tbls) {
         sprintf("build_info n_variant_pipeline == COUNT(variant_pipeline)"))
 }
 
+
+cat("\n== genome coverage includes every curated aSHM region ==\n")
+# The regions GAMBLR.chat and Lymphopedia report on (the curated catalogue in inst/extdata/gambl_reference.db) must
+# all be ones the bundle pulled every genome mutation for; otherwise they'd show 0% instead of "no data".
+check("genome_coverage" %in% tbls, "table genome_coverage exists")
+ref_db <- "inst/extdata/gambl_reference.db"
+if ("genome_coverage" %in% tbls && file.exists(ref_db)) {
+  ref <- dbConnect(SQLite(), ref_db, flags = SQLITE_RO)
+  curated <- dbGetQuery(ref, 'SELECT gene, region, chrom, start, "end", build FROM ashm_regions')
+  dbDisconnect(ref)
+  cov <- dbGetQuery(con, "SELECT genome_build, chrom, start, \"end\" FROM genome_coverage WHERE source = 'aSHM region'")
+  for (b in c("grch37", "hg38")) {
+    x <- curated[curated$build == b, ]
+    cb <- cov[cov$genome_build == b, ]
+    inside <- vapply(seq_len(nrow(x)), function(i) any(cb$chrom == sub("^chr", "", x$chrom[i]) &
+                                                       cb$start <= x$start[i] & cb$end >= x$end[i]), logical(1))
+    check(all(inside), sprintf("%s: all %d curated aSHM regions are in genome_coverage%s", b, nrow(x),
+                               if (any(!inside)) paste0(" (missing: ", paste(x$gene[!inside], x$region[!inside],
+                                                                            collapse = ", "), ")") else ""))
+  }
+} else if (!file.exists(ref_db)) {
+  cat("  [SKIP] run from the GAMBLR.data root to compare against inst/extdata/gambl_reference.db\n")
+}
 
 cat(sprintf("\n==== %s: %d check(s) failed ====\n", if (fails==0) "ALL PASSED" else "FAILURES", fails))
 if (fails > 0) quit(status = 1)

@@ -2,7 +2,8 @@
 #'
 #' @description Returns a (cached) read-only DBI connection to the normalized
 #' SQLite reference database built from the LLMPP curated gene lists. This is the
-#' shared backing store used by [get_genes()] (and intended for the Lymphopedia
+#' shared backing store used by [get_genes()], [get_gene_evidence()] and
+#' [get_citations()] (and intended for the Lymphopedia
 #' wiki / data API), replacing the versioned `lymphoma_genes_*` .rda objects.
 #'
 #' @details The database is rebuilt from source by `data-raw/build_reference_db.R`
@@ -13,8 +14,10 @@
 #'
 #' | Table | Grain | Key columns |
 #' | --- | --- | --- |
-#' | `gene_entity` | one row per gene x lymphoma entity | `gene, ensembl_gene_id, entity, tier, ashm, qc, citekey, pmid, mutation_effect, extra` (JSON of entity-specific fields), `source_version` |
+#' | `gene_entity` | one row per gene x lymphoma entity | `gene, ensembl_gene_id, entity, tier, ashm, qc, citekey, pmid` (the supporting study), `mutation_effect, effect_citekey, effect_pmid` (the study supporting the effect), `extra` (JSON of entity-specific fields), `source_version` |
+#' | `citations` | one row per supporting study | `citekey, pmid, date, methodology, n_tumour_normal, n_unpaired_tumours, n_cell_lines, citation` (full reference), `source_version` |
 #' | `ashm_regions` | one row per gene x aSHM region x genome build | `gene, chrom, start, end, region, regulatory_comment, build, source_version` |
+#' | `classifier_genes` | one row per classifier feature that names a gene (LymphGen, DLBClass; from GAMBLR.utils' classifier tables) | `classifier, gene, feature, data_type` (ssm, cnv or sv), `subgroup` (the LymphGen subgroup; NA for DLBClass), `classifier_feature` |
 #' | `build_info` | key/value | provenance: `source` (LLMPP resources/curated), `source_version`, `built_at`, `builder` |
 #'
 #' `gene_entity$entity` takes values like `"DLBCL"`, `"BL"`, `"FL"`, `"PMBL"`,
