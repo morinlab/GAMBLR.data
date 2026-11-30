@@ -87,6 +87,27 @@ if ("patient_outcomes" %in% tbls) {
         "every patient_outcomes patient is in sample_meta")
   check(!any(c("sex", "cause_of_death", "hiv_status", "tx_primary") %in% cols("patient_outcomes")),
         "patient_outcomes has no excluded columns (sex, cause_of_death, hiv_status, tx_primary)")
+  # outcomes only for the studies in data-raw/public_outcome_studies.tsv, and IPI only where that file releases it
+  studies <- read.delim("data-raw/public_outcome_studies.tsv", comment.char = "#", stringsAsFactors = FALSE)
+  in_list <- function(x) paste0("('", paste(x, collapse = "','"), "')")
+  has_ipi <- "IPI" %in% cols("patient_outcomes")
+  print(dbGetQuery(con, paste(
+    "SELECT s.study, COUNT(DISTINCT o.patient_id) n_patients",
+    if (has_ipi) ", COUNT(DISTINCT CASE WHEN o.IPI IS NOT NULL THEN o.patient_id END) n_with_IPI",
+    "FROM patient_outcomes o JOIN (SELECT DISTINCT patient_id, study FROM sample_meta) s",
+    "ON s.patient_id = o.patient_id WHERE s.study IN", in_list(studies$study), "GROUP BY s.study")), row.names = FALSE)
+  # a patient's outcomes are released through any of their studies, so each must have a sample in one that releases them
+  check(dbGetQuery(con, paste("SELECT COUNT(*) n FROM patient_outcomes WHERE patient_id NOT IN",
+                              "(SELECT patient_id FROM sample_meta WHERE study IN", in_list(studies$study), ")"))$n == 0,
+        "every patient with outcomes has a sample in a study that releases outcomes")
+  if (has_ipi) {
+    ipi_studies <- studies$study[grepl("IPI", studies$groups)]
+    check(dbGetQuery(con, paste("SELECT COUNT(*) n FROM patient_outcomes WHERE IPI IS NOT NULL AND patient_id NOT IN",
+                                "(SELECT patient_id FROM sample_meta WHERE study IN", in_list(ipi_studies), ")"))$n == 0,
+          "every patient with IPI has a sample in a study that releases IPI")
+    check(dbGetQuery(con, "SELECT COUNT(*) n FROM patient_outcomes WHERE IPI IS NOT NULL AND IPI NOT BETWEEN 0 AND 5")$n == 0,
+          "IPI is 0-5 where present")
+  }
 }
 
 cat("\n== pipelines present ==\n")
