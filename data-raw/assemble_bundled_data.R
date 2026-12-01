@@ -81,7 +81,8 @@ pmids <- list(
     "Nadeu_MCL" = 32584970,
     "Kalmbach_FL" = 37563306,
     "Zhou_BL" = 31300419,
-    "Lopez_BL" = 30926794
+    "Lopez_BL" = 30926794,
+    "Collinge_HGBL" = 40674706
 )
 
 # NCI_DLBCL_Golub mixes exomes from three studies, one per pathology: DLBCL (Lohr 2012), cHL (Wienand 2019) and PMBCL
@@ -831,6 +832,26 @@ message(sprintf("[DIAG] published_meta: %d samples (%s)", nrow(published_meta),
 stopifnot(all(published_cohorts$meta_study %in% published_meta$cohort))
 
 
+# --- Collinge HGBCL-NOS (capture + genome) -----------------------------------
+# Collinge et al. 2025: the LLMPP HGBCL-NOS cohort (48 exomes, 12 genomes in GAMBL), listed in
+# inst/extdata/studies/HGBL_Collinge.tsv with the paper's own sample IDs. Its tumours come from several GAMBL cohorts
+# (LLMPP_DLBCL, LLMPP_HGBL-NOS, LLMPP_HGBL-DH-BCL2, LLMPP_P01), so they're selected by sample, not by cohort. Their
+# pathology comes from gambl's sample sheets, which follow the paper: the submitted HGBCL-NOS, or HGBL-DH-BCL2 for
+# the double-hits (by FISH, or a cryptic rearrangement found by sequencing); the central review isn't used.
+collinge_samples <- read.delim("inst/extdata/studies/HGBL_Collinge.tsv", comment.char = "#", colClasses = "character")
+collinge_meta <- get_gambl_metadata() %>%
+    filter(paste(sample_id, seq_type) %in% paste(collinge_samples$sample_id, collinge_samples$seq_type)) %>%
+    # becomes sample_meta$study (the cohort column is renamed to study below, as for every block)
+    mutate(cohort = "HGBL_Collinge", reference_PMID = pmids$Collinge_HGBL)
+diag_missing(collinge_samples$sample_id, collinge_meta$sample_id, "HGBL_Collinge.tsv sample_ids -> get_gambl_metadata() (listed but not found live)")
+diag_summary(collinge_meta, "collinge_meta", study_col = "cohort")
+message("[DIAG] collinge_meta pathology: ", paste(names(table(collinge_meta$pathology)), table(collinge_meta$pathology),
+                                                  sep = "=", collapse = ", "))
+collinge_study <- collinge_samples %>%
+    filter(sample_id %in% collinge_meta$sample_id) %>%
+    transmute(sample_id, study = "Collinge", study_id, reference_PMID = pmids$Collinge_HGBL)
+
+
 # ============================================================================
 # Phase 2: assemble sample_data$meta and sample_data$sample_study once, now
 # that every cohort's metadata (including Arthur and Hilton, previously
@@ -866,7 +887,8 @@ sample_data$meta <- bind_rows(
     arthur_meta,
     trios_meta,
     mcl_meta,
-    published_meta
+    published_meta,
+    collinge_meta
 )
 
 diag_summary(sample_data$meta, "sample_data$meta (all cohorts bound, pre metadata-fixing)", study_col = "cohort")
@@ -986,6 +1008,7 @@ sample_data$sample_study <- bind_rows(
     morin2016_study,
     mcl_study,
     published_study,
+    collinge_study,
     thomas_bl_study,
     grande_study,
     thomas_dlbcl_study,

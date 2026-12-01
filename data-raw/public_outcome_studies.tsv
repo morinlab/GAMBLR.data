@@ -5,7 +5,8 @@
 # included in data-raw/public_outcome_columns.txt.
 #
 # Decided 2026-11-27. Not released for this build: FL_Dreval and DLBCL_Arthur (outcomes weren't released with
-# those studies). Undecided: dlbcl_reddy (OS in Reddy et al. 2017 Table S1). 2026-11-30: dlbcl_schmitz adds IPI (in
+# those studies). 2026-11-30: dlbcl_reddy released (OS in Reddy et al. 2017 Table S1), so Reddy's own survival
+# claims can be reproduced on their patients. 2026-11-30: dlbcl_schmitz adds IPI (in
 # Schmitz et al.'s clinical table; patients outside their survival analysis have no OS or PFS); NCI_DLBCL_Golub
 # released (its DLBCLs are Chapuy et al.'s Mayo/Iowa patients, the Lohr et al. series).
 study	groups	source
@@ -14,3 +15,4 @@ dlbcl_chapuy	OS,PFS,IPI	Chapuy et al. 2018 (Nat Med) Supplementary Table 2a
 dlbcl_schmitz	OS,PFS,IPI	Schmitz et al. 2018 (NEJM) clinical table
 NCI_DLBCL_Golub	OS,PFS,IPI	Chapuy et al. 2018 (Nat Med) Supplementary Table 2a
 DLBCL_Hilton	OS	public patient table of the paper (LCR-BCCRC/DLBCL-tumor-evolution)
+dlbcl_reddy	OS	Reddy et al. 2017 (Cell) Table S1
