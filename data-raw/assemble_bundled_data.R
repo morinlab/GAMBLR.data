@@ -359,6 +359,22 @@ bl_data$meta_to_bundle <- read_xlsx(
 
 diag_summary(bl_data$meta_to_bundle, "bl_data$meta_to_bundle", study_col = "cohort")
 
+# Where each Thomas BL patient was treated (Table S1's "Tissue source site"), and its country: the paper's survival
+# analyses left out Uganda and Brazil (missing data and batch effects), so a test of its claims needs them. Joined onto
+# the BL_Thomas samples in the metadata fixing below; NA for every other study.
+site_country_of <- c(
+    "BC Cancer" = "Canada", "Belo Horizonte" = "Brazil", "Children's Oncology Group" = "USA",
+    "Lyon University Hospital" = "France", "Massachusetts General Hospital" = "USA",
+    "Memorial Sloan Kettering Cancer Center" = "USA", "National Cancer Institude" = "USA",
+    "Robert-Bosch Hospital" = "Germany", "St Mary's Lacor Hospital" = "Uganda",
+    "St. Jude Children's Research Hospital" = "USA", "Uganda Cancer Institute" = "Uganda",
+    "Washington University in St. Louis" = "USA")
+bl_sites <- bl_data$meta %>%
+    transmute(sample_id = `Genome sample id`, tissue_source_site = `Tissue source site`,
+              site_country = unname(site_country_of[`Tissue source site`])) %>%
+    filter(!is.na(sample_id), sample_id != "NA")
+stopifnot(!anyNA(bl_sites$site_country[!is.na(bl_sites$tissue_source_site)]))
+
 bl_data$ssm_to_bundle <- read_xlsx(
         "inst/extdata/studies/BL_Thomas.xlsx",
         sheet = 6
@@ -941,6 +957,9 @@ mutation_burden <- DBI::dbReadTable(collated_con, "mutation_burden") %>%
                                   sub(" unpadded targets.*$", "", burden_territory_source), NA_character_))
 DBI::dbDisconnect(collated_con)
 fix <- left_join(fix, mutation_burden, by = c("sample_id", "seq_type"))
+fix <- left_join(fix, bl_sites, by = "sample_id")
+message("[DIAG] site_country (BL_Thomas, from Table S1): ",
+        paste(names(table(fix$site_country)), table(fix$site_country), sep = "=", collapse = ", "))
 message(sprintf("[DIAG] mutation burden from %s: %d of %d samples have a value (genome %d, capture %d)",
                 collated_db_path, sum(!is.na(fix$burden_per_mb)), nrow(fix),
                 sum(!is.na(fix$burden_per_mb) & fix$seq_type == "genome"),

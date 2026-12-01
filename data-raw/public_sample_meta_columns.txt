@@ -70,6 +70,10 @@ transformation
 # get_gambl_metadata()): BL_Thomas (DGG-BL, IC-BL, Q53-BL, DLBCL-A/B/C) and FL_Dreval (cFL, dFL); NA for other
 # studies, whose LymphGen calls are in the lymphgen and lymphgen_wright columns. Added 2026-11-27.
 genetic_subgroup
+# where a Thomas BL patient was treated (Table S1 "Tissue source site", as published) and its country, which the
+# paper's survival analyses used to leave out Uganda and Brazil; NA for other studies. Added 2026-12-01.
+tissue_source_site
+site_country
 # Per-sample SLMS-3 mutation burden (GAMBLR.results collate cache, mutation_burden table). Added 2026-11-27.
 # n_ssm: all calls (not comparable between genomes and exomes); burden_per_mb (pooled), burden_snv_per_mb and
 # burden_indel_per_mb: calls in the territory / its size; burden_territory: genome, capture_targets or
