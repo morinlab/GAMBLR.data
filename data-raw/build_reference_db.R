@@ -208,13 +208,43 @@ gene_groups <- if (file.exists(groups_file)) {
 } else tibble(group = character(0), slug = character(0), position = integer(0), gene = character(0), note = character(0))
 stopifnot(!anyDuplicated(gene_groups[, c("slug", "gene")]))
 
+# --- copy-number drivers: genes (or regions) curated as drivers through copy-number change ------------------------
+# (LLMPP resources/curated/cn_drivers.tsv; separate from the mutation-nominated gene lists, rules in its Readme). One row
+# per gene x entity x event; gene is NA for region-only rows. Multi-study columns hold ';'-separated PMIDs; attribution
+# is 'type:pmid,pmid;type:pmid'.
+cn_file <- file.path(curated_dir, "cn_drivers.tsv")
+cn_drivers <- if (file.exists(cn_file)) {
+  suppressWarnings(read_tsv(cn_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(gene = na_if(trimws(gene), ""), entity, region, direction, cn_level, tier = as.integer(tier),
+              citekey = na_if(citekey, ""), pmid = na_if(pmid, ""), confirmed_by_pmid = na_if(confirmed_by_pmid, ""),
+              attribution = na_if(attribution, ""), notes = na_if(notes, ""), source_version = llmpp_version)
+} else tibble(gene = character(0), entity = character(0), region = character(0), direction = character(0),
+              cn_level = character(0), tier = integer(0), citekey = character(0), pmid = character(0),
+              confirmed_by_pmid = character(0), attribution = character(0), notes = character(0),
+              source_version = character(0))
+stopifnot(all(cn_drivers$direction %in% c("gain", "loss")),
+          all(cn_drivers$cn_level %in% c("amplification", "gain", "deep_loss", "loss")),
+          all(cn_drivers$tier %in% 1:2),
+          all(cn_drivers$direction == "gain" | cn_drivers$cn_level %in% c("deep_loss", "loss")),
+          all(cn_drivers$direction == "loss" | cn_drivers$cn_level %in% c("amplification", "gain")),
+          !anyDuplicated(cn_drivers[, c("gene", "entity", "region", "direction")]))
+# a gene row needs attribution evidence (otherwise it belongs in a region-only row)
+stopifnot(all(is.na(cn_drivers$gene) | !is.na(cn_drivers$attribution) | cn_drivers$tier == 2))
+bad_attr <- cn_drivers$attribution[!is.na(cn_drivers$attribution) &
+  !grepl("^(sole_gene|cis_expression|structural_variant|mutation|functional):[0-9]+(,[0-9]+)*(;(sole_gene|cis_expression|structural_variant|mutation|functional):[0-9]+(,[0-9]+)*)*$",
+         cn_drivers$attribution)]
+if (length(bad_attr)) stop("cn_drivers.tsv: malformed attribution: ", paste(bad_attr, collapse = " | "))
+uncited <- setdiff(na.omit(cn_drivers$citekey), citations$citekey)
+if (length(uncited)) message("cn_drivers.tsv citekeys with no citations row (add to misc/citations_details.tsv): ",
+                             paste(uncited, collapse = ", "))
+
 # --- gene biotypes: which curated genes have no protein-coding sequence (lncRNAs, miRNAs) ---------------------------
 # from Ensembl, fetched once into data-raw/gene_biotypes.tsv so the build needs no network; tools count "any mutation in
 # the gene" for the non-coding ones instead of coding mutations
 gene_biotypes <- utils::read.delim("data-raw/gene_biotypes.tsv", comment.char = "#", colClasses = "character")
 stopifnot(identical(names(gene_biotypes), c("gene", "biotype", "ensembl_source")), !anyDuplicated(gene_biotypes$gene))
 missing_biotype <- setdiff(unique(c(gene_entity$gene, ashm_regions$gene[ashm_regions$gene != "None"], classifier_genes$gene,
-                                     featured_genes$gene)),
+                                     featured_genes$gene, na.omit(cn_drivers$gene))),
                            gene_biotypes$gene)
 if (length(missing_biotype)) message("No biotype for ", length(missing_biotype), " gene(s) (refresh gene_biotypes.tsv): ",
                                      paste(head(missing_biotype, 10), collapse = ", "))
@@ -231,6 +261,7 @@ dbWriteTable(con, "classifier_genes", as.data.frame(classifier_genes), overwrite
 dbWriteTable(con, "gene_biotypes", as.data.frame(gene_biotypes), overwrite = TRUE)
 dbWriteTable(con, "featured_genes", as.data.frame(featured_genes), overwrite = TRUE)
 dbWriteTable(con, "gene_groups", as.data.frame(gene_groups), overwrite = TRUE)
+dbWriteTable(con, "cn_drivers", as.data.frame(cn_drivers), overwrite = TRUE)
 dbWriteTable(con, "build_info", data.frame(
   key   = c("source", "source_version", "built_at", "builder"),
   value = c("LLMPP resources/curated", llmpp_version,
@@ -242,6 +273,7 @@ dbExecute(con, "CREATE INDEX idx_ge_gene ON gene_entity(gene)")
 dbExecute(con, "CREATE INDEX idx_ge_entity ON gene_entity(entity)")
 dbExecute(con, "CREATE INDEX idx_ge_tier ON gene_entity(tier)")
 dbExecute(con, "CREATE INDEX idx_ashm_gene ON ashm_regions(gene)")
+dbExecute(con, "CREATE INDEX idx_cn_gene ON cn_drivers(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_cite_key ON citations(citekey)")
 dbExecute(con, "CREATE INDEX idx_classifier_gene ON classifier_genes(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_biotype_gene ON gene_biotypes(gene)")
