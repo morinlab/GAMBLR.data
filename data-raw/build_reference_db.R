@@ -238,13 +238,25 @@ uncited <- setdiff(na.omit(cn_drivers$citekey), citations$citekey)
 if (length(uncited)) message("cn_drivers.tsv citekeys with no citations row (add to misc/citations_details.tsv): ",
                              paste(uncited, collapse = ", "))
 
+# --- driver rearrangements: established translocations / fusions that activate a gene (LLMPP
+# resources/curated/sv_drivers.tsv; one row per gene x entity; not tiered). Multi-study columns hold ';'-separated values.
+sv_file <- file.path(curated_dir, "sv_drivers.tsv")
+sv_drivers <- if (file.exists(sv_file)) {
+  suppressWarnings(read_tsv(sv_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(gene, entity, event, partners = na_if(partners, ""), citekey = na_if(citekey, ""), pmid = na_if(pmid, ""),
+              notes = na_if(notes, ""), source_version = llmpp_version)
+} else tibble(gene = character(0), entity = character(0), event = character(0), partners = character(0),
+              citekey = character(0), pmid = character(0), notes = character(0), source_version = character(0))
+stopifnot(!anyNA(sv_drivers$gene), !anyNA(sv_drivers$entity), !anyNA(sv_drivers$event), !anyNA(sv_drivers$pmid),
+          all(grepl("^[0-9]+(;[0-9]+)*$", sv_drivers$pmid)), !anyDuplicated(sv_drivers[, c("gene", "entity", "event")]))
+
 # --- gene biotypes: which curated genes have no protein-coding sequence (lncRNAs, miRNAs) ---------------------------
 # from Ensembl, fetched once into data-raw/gene_biotypes.tsv so the build needs no network; tools count "any mutation in
 # the gene" for the non-coding ones instead of coding mutations
 gene_biotypes <- utils::read.delim("data-raw/gene_biotypes.tsv", comment.char = "#", colClasses = "character")
 stopifnot(identical(names(gene_biotypes), c("gene", "biotype", "ensembl_source")), !anyDuplicated(gene_biotypes$gene))
 missing_biotype <- setdiff(unique(c(gene_entity$gene, ashm_regions$gene[ashm_regions$gene != "None"], classifier_genes$gene,
-                                     featured_genes$gene, na.omit(cn_drivers$gene))),
+                                     featured_genes$gene, na.omit(cn_drivers$gene), sv_drivers$gene)),
                            gene_biotypes$gene)
 if (length(missing_biotype)) message("No biotype for ", length(missing_biotype), " gene(s) (refresh gene_biotypes.tsv): ",
                                      paste(head(missing_biotype, 10), collapse = ", "))
@@ -262,6 +274,7 @@ dbWriteTable(con, "gene_biotypes", as.data.frame(gene_biotypes), overwrite = TRU
 dbWriteTable(con, "featured_genes", as.data.frame(featured_genes), overwrite = TRUE)
 dbWriteTable(con, "gene_groups", as.data.frame(gene_groups), overwrite = TRUE)
 dbWriteTable(con, "cn_drivers", as.data.frame(cn_drivers), overwrite = TRUE)
+dbWriteTable(con, "sv_drivers", as.data.frame(sv_drivers), overwrite = TRUE)
 dbWriteTable(con, "build_info", data.frame(
   key   = c("source", "source_version", "built_at", "builder"),
   value = c("LLMPP resources/curated", llmpp_version,
@@ -274,6 +287,7 @@ dbExecute(con, "CREATE INDEX idx_ge_entity ON gene_entity(entity)")
 dbExecute(con, "CREATE INDEX idx_ge_tier ON gene_entity(tier)")
 dbExecute(con, "CREATE INDEX idx_ashm_gene ON ashm_regions(gene)")
 dbExecute(con, "CREATE INDEX idx_cn_gene ON cn_drivers(gene)")
+dbExecute(con, "CREATE INDEX idx_sv_gene ON sv_drivers(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_cite_key ON citations(citekey)")
 dbExecute(con, "CREATE INDEX idx_classifier_gene ON classifier_genes(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_biotype_gene ON gene_biotypes(gene)")
