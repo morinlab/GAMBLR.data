@@ -41,6 +41,10 @@
 #'   rows are OR-ed and applied as a single combined query (not one query per
 #'   region), so passing hundreds of regions (e.g. one per gene in a panel)
 #'   doesn't cost hundreds of separate round trips.
+#' @param these_genes Optional gene symbols (`Hugo_Symbol` as in the MAF): only
+#'   their mutations are returned, filtered in the query, so a caller that needs
+#'   one gene doesn't collect the whole cohort's mutations. Matched exactly (no
+#'   aliases). Default NULL: all genes.
 #' @param con Optional DBI connection (defaults to [gambl_mutations_db()]).
 #'
 #' @return A data frame of MAF rows (the `genome_build`/`mutation_id` helper
@@ -56,6 +60,7 @@ get_ssm_from_db <- function(projection = "grch37",
                             this_study = NULL,
                             regions = NULL,
                             seq_type = NULL,
+                            these_genes = NULL,
                             con = NULL) {
   if (is.null(con)) con <- gambl_mutations_db()
   cc <- if (include_silent) coding_class else coding_class[coding_class != "Silent"]
@@ -101,14 +106,13 @@ get_ssm_from_db <- function(projection = "grch37",
       dplyr::filter(genome_build == projection)
     if (!is.null(tn)) {
       if (has_variant_pipeline) {
-        matching_ids <- dplyr::tbl(con, "variant_pipeline")
-        matching_ids <- if (has_vp_elem) {
-          dplyr::filter(matching_ids, elem == table_name, Pipeline == tn)
-        } else {
-          dplyr::filter(matching_ids, Pipeline == tn)
-        }
-        matching_ids <- dplyr::distinct(matching_ids, mutation_id)
-        q <- dplyr::semi_join(q, matching_ids, by = "mutation_id")
+        # a correlated EXISTS, so SQLite looks each candidate row up in idx_vp_mutation_id. A semi-join (IN over
+        # the variant_pipeline subquery) scanned all of variant_pipeline (~1M rows) on every call, ~0.4 s even
+        # for a query returning one gene's few rows; EXISTS takes ~0.1 s there and is no slower for a whole cohort.
+        cond <- paste0("vp.mutation_id = ", DBI::dbQuoteIdentifier(con, table_name), ".mutation_id",
+                       " AND vp.Pipeline = ", DBI::dbQuoteString(con, tn),
+                       if (has_vp_elem) paste0(" AND vp.elem = ", DBI::dbQuoteString(con, table_name)) else "")
+        q <- dplyr::filter(q, dbplyr::sql(paste0("EXISTS (SELECT 1 FROM variant_pipeline AS vp WHERE ", cond, ")")))
       } else {
         q <- dplyr::filter(q, Pipeline == tn)
       }
@@ -116,6 +120,7 @@ get_ssm_from_db <- function(projection = "grch37",
     if (coding_only)             q <- dplyr::filter(q, Variant_Classification %in% cc)
     if (min_read_support > 0)    q <- dplyr::filter(q, t_alt_count >= min_read_support)
     if (!is.null(sample_ids))    q <- dplyr::filter(q, Tumor_Sample_Barcode %in% sample_ids)
+    if (!is.null(these_genes))   q <- dplyr::filter(q, Hugo_Symbol %in% !!unique(as.character(these_genes)))
     if (!is.null(seq_type) && "maf_seq_type" %in% DBI::dbListFields(con, table_name)) {
       q <- dplyr::filter(q, maf_seq_type %in% seq_type)
     }
