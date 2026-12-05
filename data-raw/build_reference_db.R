@@ -250,6 +250,19 @@ sv_drivers <- if (file.exists(sv_file)) {
 stopifnot(!anyNA(sv_drivers$gene), !anyNA(sv_drivers$entity), !anyNA(sv_drivers$event), !anyNA(sv_drivers$pmid),
           all(grepl("^[0-9]+(;[0-9]+)*$", sv_drivers$pmid)), !anyDuplicated(sv_drivers[, c("gene", "entity", "event")]))
 
+# --- dN/dS: GAMBL's dNdScv results (hg38 run), collected by data-raw/dndscv_results.R into inst/extdata ----------------
+# dndscv: one row per gene model x pathology (gene = current symbol, gene_name = dNdScv's model name; entity = this
+# database's entity name, e.g. PMBL for the PMBCL run). dndscv_runs: per-pathology cohort counts and run provenance.
+dndscv <- read_tsv(file.path("inst", "extdata", "dndscv_hg38.tsv.gz"), col_types = cols(flag = "c", .default = "?"))
+dndscv_runs <- read_tsv(file.path("inst", "extdata", "dndscv_hg38_runs.tsv"), col_types = cols(.default = "c"))
+stopifnot(!anyDuplicated(dndscv[, c("pathology", "gene_name")]), setequal(dndscv$pathology, dndscv_runs$pathology))
+# the database keeps every pathology's row for genes it knows about (curated, featured, aSHM) or that any run calls
+# significant (q < 0.1 in any test); the whole table (~20,000 genes, 16 MB as SQLite) stays in the .tsv.gz
+dndscv_sig <- dndscv |>
+  filter(pmin(qglobal_cv, qmis_cv, qtrunc_cv, qallsubs_cv, qind_cv, na.rm = TRUE) < 0.1) |>
+  pull(gene)
+dndscv <- filter(dndscv, gene %in% c(gene_entity$gene, featured_genes$gene, ashm_regions$gene, dndscv_sig))
+
 # --- gene biotypes: which curated genes have no protein-coding sequence (lncRNAs, miRNAs) ---------------------------
 # from Ensembl, fetched once into data-raw/gene_biotypes.tsv so the build needs no network; tools count "any mutation in
 # the gene" for the non-coding ones instead of coding mutations
@@ -275,6 +288,8 @@ dbWriteTable(con, "featured_genes", as.data.frame(featured_genes), overwrite = T
 dbWriteTable(con, "gene_groups", as.data.frame(gene_groups), overwrite = TRUE)
 dbWriteTable(con, "cn_drivers", as.data.frame(cn_drivers), overwrite = TRUE)
 dbWriteTable(con, "sv_drivers", as.data.frame(sv_drivers), overwrite = TRUE)
+dbWriteTable(con, "dndscv", as.data.frame(dndscv), overwrite = TRUE)
+dbWriteTable(con, "dndscv_runs", as.data.frame(dndscv_runs), overwrite = TRUE)
 dbWriteTable(con, "build_info", data.frame(
   key   = c("source", "source_version", "built_at", "builder"),
   value = c("LLMPP resources/curated", llmpp_version,
@@ -288,6 +303,7 @@ dbExecute(con, "CREATE INDEX idx_ge_tier ON gene_entity(tier)")
 dbExecute(con, "CREATE INDEX idx_ashm_gene ON ashm_regions(gene)")
 dbExecute(con, "CREATE INDEX idx_cn_gene ON cn_drivers(gene)")
 dbExecute(con, "CREATE INDEX idx_sv_gene ON sv_drivers(gene)")
+dbExecute(con, "CREATE INDEX idx_dndscv_gene ON dndscv(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_cite_key ON citations(citekey)")
 dbExecute(con, "CREATE INDEX idx_classifier_gene ON classifier_genes(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_biotype_gene ON gene_biotypes(gene)")
