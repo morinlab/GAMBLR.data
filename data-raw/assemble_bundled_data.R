@@ -888,7 +888,10 @@ published_cohorts <- data.frame(
     reference_PMID = c(pmids$Kalmbach_FL, pmids$Zhou_BL, pmids$Lopez_BL, pmids$Mottok_PMBCL, pmids$Schleussner_PMBCL)
 )
 published_meta <- get_gambl_metadata() %>%
-    filter(cohort %in% published_cohorts$cohort, seq_type %in% c("genome", "capture"))
+    filter(cohort %in% published_cohorts$cohort, seq_type %in% c("genome", "capture")) %>%
+    # PA012 (PMBCL_Mottok) has copy number but no SSM calls in the merged exome MAF (dropped from it after the Nov 7
+    # refresh, like the exome-pool samples without calls); left out so it doesn't count as unmutated everywhere
+    filter(sample_id != "PA012")
 published_row <- match(published_meta$cohort, published_cohorts$cohort)
 published_study <- published_meta %>%
     transmute(sample_id, study = published_cohorts$study[published_row], study_id = sample_id,
