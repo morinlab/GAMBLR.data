@@ -143,6 +143,54 @@ all_lymphoma_genes <- GAMBLR.utils::expand_gene_aliases(unique(c(lymphoma_genes_
 #            hg38's full-length ENST00000421806), so calls in the long isoform's exons are 5' flank and some intronic
 #            calls are missense.
 hg38_annotated_genes <- c("MAP3K14", "LCOR")
+
+# Read-through symbols that SLMS-3's annotation gives to calls in a lymphoma gene's own coding sequence, in both builds,
+# so the gene loses most of its calls to the Hugo_Symbol filter (decision 2026-12-04):
+#   CSNK2B: most CSNK2B calls are annotated on the CSNK2B-LY6G5B-1181 read-through (grch37 ENST00000375880; hg38 calls it
+#           AL662899.4, ENST00000617558), whose protein numbering is 19 residues behind CSNK2B's (read-through Q182* is
+#           CSNK2B Q201*). In GAMBL DLBCL, 20 of 26 non-silent CSNK2B calls carried the read-through symbol.
+# Calls inside the gene (gene coordinates, per build) get its symbol and their protein positions shifted by the offset;
+# Transcript_ID and HGVSc stay the read-through's. Calls in the read-through's other part (LY6G5B) are left alone.
+readthrough_relabel <- data.frame(
+    symbol = c("CSNK2B-LY6G5B-1181", "AL662899.4"),
+    projection = c("grch37", "hg38"),
+    gene = "CSNK2B",
+    chrom = "6",
+    start = c(31633013, 31665226),
+    end = c(31638120, 31670343),
+    protein_offset = 19
+)
+shift_protein <- function(x, offset) {
+    # first residue number in p.Gln182Ter / p.Q182* / 182/215 / 182-183 strings
+    out <- x
+    has <- !is.na(x) & grepl("[0-9]", x)
+    out[has] <- vapply(x[has], function(s) {
+        m <- regmatches(s, gregexpr("[0-9]+", s))[[1]]
+        pieces <- regmatches(s, gregexpr("[0-9]+", s), invert = TRUE)[[1]]
+        # shift every residue number except a trailing protein length after "/"
+        shifted <- as.character(as.integer(m) + offset)
+        if (grepl("/[0-9]+$", s)) shifted[length(shifted)] <- m[length(m)]
+        paste0(c(rbind(pieces[-length(pieces)], shifted), pieces[length(pieces)]), collapse = "")
+    }, character(1))
+    out
+}
+relabel_readthrough <- function(maf, projection) {
+    rules <- readthrough_relabel[readthrough_relabel$projection == projection, , drop = FALSE]
+    for (i in seq_len(nrow(rules))) {
+        r <- rules[i, ]
+        hit <- maf$Hugo_Symbol %in% r$symbol & sub("^chr", "", as.character(maf$Chromosome)) == r$chrom &
+            maf$Start_Position >= r$start & maf$Start_Position <= r$end
+        hit[is.na(hit)] <- FALSE
+        if (!any(hit)) next
+        maf$Hugo_Symbol[hit] <- r$gene
+        for (col in intersect(c("HGVSp_Short", "HGVSp", "Protein_position"), colnames(maf))) {
+            maf[[col]][hit] <- shift_protein(as.character(maf[[col]][hit]), r$protein_offset)
+        }
+        message(sprintf("[DIAG] relabel_readthrough(%s): %d %s call(s) -> %s (protein positions +%d)",
+                        projection, sum(hit), r$symbol, r$gene, r$protein_offset))
+    }
+    maf
+}
 message("[DIAG] gene windows for ", length(all_lymphoma_genes), " gene symbols (with aliases)")
 
 # Captured once, up front -- referenced by pull_data()'s diagnostics below.
@@ -242,7 +290,7 @@ pull_data <- function(
     diag_summary_maf(raw %>% filter(Variant_Classification %in% diag_coding_class),
                       paste0(call_label, ": raw, pre Hugo_Symbol filter, coding-classified only"))
 
-    slms3 <- raw %>%
+    slms3 <- relabel_readthrough(raw, pull_projection) %>%
     filter(Hugo_Symbol %in% all_lymphoma_genes) %>%
     select(
         all_of(all_cols)
