@@ -82,7 +82,9 @@ pmids <- list(
     "Kalmbach_FL" = 37563306,
     "Zhou_BL" = 31300419,
     "Lopez_BL" = 30926794,
-    "Collinge_HGBL" = 40674706
+    "Collinge_HGBL" = 40674706,
+    "Mottok_PMBCL" = 31292115,
+    "Schleussner_PMBCL" = 37935654
 )
 
 # NCI_DLBCL_Golub mixes exomes from three studies, one per pathology: DLBCL (Lohr 2012), cHL (Wienand 2019) and PMBCL
@@ -875,11 +877,14 @@ mcl_study <- mcl_studies %>%
 # ICGC MMML-Seq, credited to Lopez et al. 2019 (39 sporadic BL genomes); gambl's deposit info credits their EGA study
 # (EGAS00001001692) to PCAWG 2020, but Lopez is the BL paper (decision 2026-11-28). All are marked published in gambl's
 # deposit info; none shares patients with the other bundled cohorts. BL_panea (Panea 2019) is left out for now: tumour-only exomes with no EBV status.
+# PMBCL_Mottok: Mottok et al. 2019 (95 PMBCL exomes, 74 of them tumour-only; EGAS00001003746). PMBCL_Schleussner:
+# Schleussner et al. 2023 (14 PMBCL genomes with matched normals; EGAS00001006452). Added 2026-12-05 so PMBCL has
+# bundled patients while the NCI_DLBCL_Golub PMBCLs are under pathology review; neither shares patients with the bundle.
 published_cohorts <- data.frame(
-    cohort = c("FL_Ott", "BL_UK_Pediatric", "BL_ICGC"),
-    study = c("Kalmbach", "Zhou", "Lopez"),
-    meta_study = c("FL_Kalmbach", "BL_Zhou", "BL_Lopez"),
-    reference_PMID = c(pmids$Kalmbach_FL, pmids$Zhou_BL, pmids$Lopez_BL)
+    cohort = c("FL_Ott", "BL_UK_Pediatric", "BL_ICGC", "PMBCL_Mottok", "PMBCL_Schleussner"),
+    study = c("Kalmbach", "Zhou", "Lopez", "Mottok", "Schleussner"),
+    meta_study = c("FL_Kalmbach", "BL_Zhou", "BL_Lopez", "PMBCL_Mottok", "PMBCL_Schleussner"),
+    reference_PMID = c(pmids$Kalmbach_FL, pmids$Zhou_BL, pmids$Lopez_BL, pmids$Mottok_PMBCL, pmids$Schleussner_PMBCL)
 )
 published_meta <- get_gambl_metadata() %>%
     filter(cohort %in% published_cohorts$cohort, seq_type %in% c("genome", "capture"))
