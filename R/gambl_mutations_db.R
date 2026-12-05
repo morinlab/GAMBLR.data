@@ -1,10 +1,11 @@
 #' @title Connect to the GAMBL mutations database.
 #'
 #' @description Returns a (cached) read-only DBI connection to `gambl_mutations.db`,
-#' the SQLite database holding the large sample-level frames (MAF, seg,
-#' bedpe) built from the in-memory `sample_data` object assembled by
-#' `data-raw/assemble_bundled_data.R`, via the shared `write_mutations_db()`
-#' helper (`data-raw/write_mutations_db.R`).
+#' the SQLite database holding the large sample-level frames (sample
+#' metadata, MAF, seg, bedpe), built by `data-raw/assemble_bundled_data.R`
+#' via the shared `write_mutations_db()` helper
+#' (`data-raw/write_mutations_db.R`). It replaces the lazy-loaded
+#' `sample_data` object earlier versions of the package bundled.
 #'
 #' @details Unlike the small bundled [gambl_reference_db()], this file is large
 #' (several hundred MB) and is NOT shipped inside the package. It is
@@ -35,13 +36,14 @@
 #'
 #' | Table | Rows (typical) | Grain | Key columns |
 #' | --- | --- | --- | --- |
-#' | `maf` | ~3.7M | one somatic mutation call | `mutation_id` (surrogate integer key, unique within `maf` across both genome builds -- assigned at write time, after deduplication; `variant_pipeline` references it as a foreign key), `Hugo_Symbol, Chromosome, Start_Position, End_Position, Tumor_Sample_Barcode, Variant_Classification, HGVSp_Short, t_alt_count, n_alt_count, Pipeline (lowercase, e.g. `"slms-3"`/`"publication"` -- normalized at write time so it can be matched with a plain, indexed equality), genome_build, maf_seq_type` (`"genome"`/`"capture"`, so a Tumor_Sample_Barcode with both isn't indistinguishable once merged; `NA` for publication-pipeline rows, which don't carry per-row seq_type provenance -- see [get_ssm_from_db()]'s `seq_type` parameter) (+ ~35 more MAF-standard columns) |
-#' | `seg` | ~126k | one copy-number segment | `ID, chrom, start, end, LOH_flag, log.ratio, CN, genome_build` |
+#' | `maf` | ~3.7M | one somatic mutation call | `mutation_id` (surrogate integer key, unique within `maf` across both genome builds -- assigned at write time, after deduplication; `variant_pipeline` references it as a foreign key), `Hugo_Symbol, Chromosome, Start_Position, End_Position, Tumor_Sample_Barcode, Variant_Classification, HGVSp_Short, t_alt_count, n_alt_count, Pipeline (lowercase, e.g. `"slms-3"`/`"publication"` -- normalized at write time so it can be matched with a plain, indexed equality), genome_build, maf_seq_type` (`"genome"`/`"capture"`, so a Tumor_Sample_Barcode with both isn't indistinguishable once merged; `NA` for publication-pipeline rows, which don't carry per-row seq_type provenance -- see [get_ssm_from_db()]'s `seq_type` parameter) (+ ~35 more MAF-standard columns) Standard MAF columns that no pipeline fills (Center, the Validation and Verification columns, Mutation_Status, Sequencing_Phase, Sequence_Source, Score, BAM_File, Sequencer and the sample UUIDs), Entrez_Gene_Id (always 0) and NCBI_Build (use `genome_build`) aren't stored. Coordinates and read counts are integers; `Pipeline` is held to "slms-3" or "publication" by a CHECK constraint (also in `variant_pipeline`). |
+#' | `seg` | ~756k | one copy-number segment | `ID, chrom, start, end, LOH_flag, log.ratio, CN, seg_seq_type, cn_pipeline` (the GAMBL pipeline chosen for the sample by GAMBLR.results' preference rule), `cn_type` (absolute, or relative when a gatk_cnv/cnvkit sample couldn't be calibrated), `genome_build` |
 #' | `bedpe` | ~900 | one Manta structural-variant breakpoint pair | `CHROM_A, START_A, END_A, CHROM_B, START_B, END_B, manta_name, SCORE, STRAND_A, STRAND_B, tumour_sample_id, normal_sample_id, VAF_tumour, DP, pair_status, FILTER, genome_build` |
 #' | `sample_meta` | ~3.3k | one sample | `patient_id, sample_id, Tumor_Sample_Barcode, seq_type, pathology, cohort, study, ...` (its own `genome_build` column records the sample's native alignment build, unrelated to the per-row build stamp used in the other tables) |
 #' | `sample_study` | varies | one (sample, study) membership fact -- many-to-many, a sample belonging to N studies is N rows | `sample_id, study, study_id, reference_PMID`. `study_id` is that study's own identifier for the sample where it differs from GAMBL's `sample_id` (e.g. a paper's own case/patient ID); NA where no study-specific ID has been sourced. |
 #' | `variant_pipeline` | varies | one (mutation, Pipeline) fact -- many-to-many, a variant independently called by N pipelines is N rows | `mutation_id, Pipeline`. `mutation_id` is a foreign key to `maf.mutation_id` -- not a natural key, so this table doesn't repeat the variant's own position/sample columns. |
-#' | `build_info` | 9 | key/value | provenance (`source`, `built_at`, `builder`) and expected row counts (`n_maf`, `n_seg`, `n_bedpe`, `n_samples`, `n_sample_study`, `n_variant_pipeline`) used by the `data-raw/test_gambl_db.R` regression checks |
+#' | `genome_coverage` | ~1,000 | one region per build | where the bundle has every mutation of each genome: `genome_build, chrom, start, end, source, name`, with `source` "aSHM region" (the curated LLMPP catalogue) or "lymphoma gene +/- 10000 bp" (mutations there annotated to that gene). Outside these only coding calls and publication MAFs are present, so tools can tell "no mutation" from "no data". Exome coverage (capture kits) isn't recorded. |
+#' | `build_info` | 10 | key/value | provenance (`source`, `built_at`, `builder`) and expected row counts (`n_maf`, `n_seg`, `n_bedpe`, `n_samples`, `n_sample_study`, `n_variant_pipeline`) used by the `data-raw/test_gambl_db.R` regression checks |
 #'
 #' `maf` does NOT carry a `Study` column. Cohort/study membership is
 #' tracked once per sample in `sample_study`, not once per mutation row --

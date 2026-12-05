@@ -14,6 +14,12 @@
 #     and stash the entity-specific columns as JSON in `extra` so nothing is lost.
 #   * "Which version" becomes a column (source_version), not a filename
 #     convention -- this collapses the lymphoma_genes_*_v0.1/v0.2/v_latest soup.
+#   * Each gene's supporting study (citekey, pmid) and the study behind its
+#     curated mutation effect (effect_citekey, effect_pmid) are columns, and the
+#     `citations` table (from misc/citations_details.tsv) gives every supporting
+#     study's full reference. Citekeys are those of LLMPP's morinlab.bib. The
+#     build stops if a gene row cites a study with no citation row, or gives a
+#     PMID that contradicts it.
 
 suppressMessages({
   library(dplyr)
@@ -61,7 +67,7 @@ pick <- function(df, candidates) {
   as.character(df[[hit[1]]])
 }
 
-core_cols <- c("gene", "tier", "ashm", "qc", "citekey", "pmid", "mutation_effect")
+core_cols <- c("gene", "tier", "ashm", "qc", "citekey", "pmid", "mutation_effect", "effect_citekey", "effect_pmid")
 
 harmonize_one <- function(entity, file) {
   df <- suppressWarnings(read_tsv(file, col_types = cols(.default = "c"),
@@ -74,11 +80,14 @@ harmonize_one <- function(entity, file) {
     qc              = pick(df, c("QC")),
     citekey         = pick(df, c("citekey")),
     pmid            = pick(df, c("PMID")),
-    mutation_effect = pick(df, c("MutationEffect"))
+    mutation_effect = pick(df, c("MutationEffect")),
+    effect_citekey  = pick(df, c("MutationEffect-citekey", "Effect-CiteKey")),
+    effect_pmid     = pick(df, c("Mutation-PMID"))
   ) |> filter(!is.na(gene), gene != "")
   # keep everything else as JSON so entity-specific fields are not lost
   used <- c("Gene", "gene", "Hugo_Symbol", "Tier", "aSHM", "QC", "citekey",
-            "PMID", "MutationEffect")
+            "PMID", "MutationEffect", "MutationEffect-citekey", "Effect-CiteKey",
+            "Mutation-PMID")
   extra_df <- df[, !tolower(names(df)) %in% tolower(used), drop = FALSE]
   extra_df <- extra_df[, names(extra_df) != "" & !grepl("^\\.\\.\\.", names(extra_df)),
                        drop = FALSE]
@@ -111,13 +120,45 @@ gene_entity <- bind_rows(
   relocate(ensembl_gene_id, .after = gene) |>
   relocate(source_version, .after = last_col())
 
+# --- citations: the full reference for every supporting study -----------------
+citations <- suppressWarnings(read_tsv(file.path(curated_dir, "misc", "citations_details.tsv"),
+                                       col_types = cols(.default = "c"), name_repair = "unique_quiet"))
+citations <- tibble(
+  citekey              = pick(citations, c("citekey")),
+  pmid                 = pick(citations, c("pmid")),
+  date                 = pick(citations, c("date")),
+  methodology          = pick(citations, c("methodology")),
+  n_tumour_normal      = suppressWarnings(as.integer(pick(citations, c("tumor-normal pairs")))),
+  n_unpaired_tumours   = suppressWarnings(as.integer(pick(citations, c("unpaired-tumors")))),
+  n_cell_lines         = suppressWarnings(as.integer(pick(citations, c("cell lines")))),
+  citation             = pick(citations, c("citation_full")),
+  source_version       = llmpp_version
+) |> filter(!is.na(citekey), citekey != "")
+stopifnot("citations_details.tsv has a repeated citekey" = !anyDuplicated(citations$citekey))
+
+# every gene row's supporting study needs a citation row, and its PMID (where the gene list gives one) must agree
+uncited <- setdiff(na.omit(gene_entity$citekey), citations$citekey)
+if (length(uncited) > 0) {
+  stop("gene list citekeys with no row in misc/citations_details.tsv: ", paste(uncited, collapse = ", "))
+}
+cited_pmid <- citations$pmid[match(gene_entity$citekey, citations$citekey)]
+clash <- !is.na(gene_entity$pmid) & !is.na(cited_pmid) & gene_entity$pmid != cited_pmid
+if (any(clash)) {
+  stop("gene list PMIDs that contradict their citekey's PMID in citations_details.tsv: ",
+       paste(sprintf("%s (%s): %s vs %s", gene_entity$gene[clash], gene_entity$entity[clash],
+                     gene_entity$pmid[clash], cited_pmid[clash]), collapse = "; "))
+}
+# lists that give only a citekey (MCL, MZL, PMBL) get the PMID from the citation
+n_filled <- sum(is.na(gene_entity$pmid) & !is.na(cited_pmid))
+gene_entity$pmid <- dplyr::coalesce(gene_entity$pmid, cited_pmid)
+
 # --- second reference table: aSHM regions (both genome builds) ----------------
 read_ashm <- function(file, build) {
   df <- suppressWarnings(read_tsv(file, col_types = cols(.default = "c"),
                                   name_repair = "unique_quiet"))
   tibble(
     gene               = pick(df, c("gene")),
-    chrom              = pick(df, c("chr_name", "chrom", "chr")),
+    chrom              = pick(df, c("chr_name", "Chromosome", "chrom", "chr")),
     start              = as.integer(df[[2]]),
     end                = as.integer(df[[3]]),
     region             = pick(df, c("region")),
@@ -132,6 +173,94 @@ ashm_regions <- bind_rows(
   read_ashm(file.path(ashm_dir, "somatic_hypermutation_locations_hg38.txt"),   "hg38")
 )
 
+# --- third reference table: the genes behind the GAMBL classifiers ------------
+# One row per (classifier, feature) whose feature names a gene, from GAMBLR.utils' classifier tables
+# (inst/extdata/classifier_features.tsv and genetic_features.grch37.tsv; override the folder with
+# GAMBLR_UTILS_EXTDATA). data_type is ssm (a mutation feature), cnv or sv; subgroup is the LymphGen subgroup a
+# feature belongs to (DLBClass features aren't assigned to clusters).
+utils_extdata <- Sys.getenv("GAMBLR_UTILS_EXTDATA", system.file("extdata", package = "GAMBLR.utils"))
+classifier_features <- read_tsv(file.path(utils_extdata, "classifier_features.tsv"), col_types = cols(.default = "c"))
+genetic_features <- read_tsv(file.path(utils_extdata, "genetic_features.grch37.tsv"), col_types = cols(.default = "c"))
+classifier_genes <- classifier_features |>
+  inner_join(select(genetic_features, feature, gene, data_type), by = "feature") |>
+  filter(!is.na(gene), nzchar(gene)) |>
+  transmute(classifier, gene, feature, data_type, subgroup = na_if(group, ""), classifier_feature) |>
+  distinct()
+stopifnot(nrow(classifier_genes) > 0)
+
+# --- featured genes: genes Lymphopedia gives pages to although they're not tier 1 anywhere, aSHM or classifier genes --
+# (LLMPP resources/curated/lymphopedia_featured_genes.tsv, curated; the bundle also stores all their mutations)
+featured_file <- file.path(curated_dir, "lymphopedia_featured_genes.tsv")
+featured_genes <- if (file.exists(featured_file)) {
+  suppressWarnings(read_tsv(featured_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(gene = trimws(gene), reason) |> filter(!is.na(gene), nzchar(gene)) |> distinct(gene, .keep_all = TRUE)
+} else tibble(gene = character(0), reason = character(0))
+not_curated <- setdiff(featured_genes$gene, gene_entity$gene)
+if (length(not_curated)) message("Featured genes in no curated gene list: ", paste(not_curated, collapse = ", "))
+
+# --- gene groups: sets of genes Lymphopedia covers on one page, not as gene pages (e.g. the IGH constant genes) -----
+# (LLMPP resources/curated/lymphopedia_gene_groups.tsv; the bundle stores all their mutations)
+groups_file <- file.path(curated_dir, "lymphopedia_gene_groups.tsv")
+gene_groups <- if (file.exists(groups_file)) {
+  suppressWarnings(read_tsv(groups_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(group, slug, position = as.integer(position), gene = trimws(gene), note = na_if(note, "")) |>
+    filter(!is.na(gene), nzchar(gene))
+} else tibble(group = character(0), slug = character(0), position = integer(0), gene = character(0), note = character(0))
+stopifnot(!anyDuplicated(gene_groups[, c("slug", "gene")]))
+
+# --- copy-number drivers: genes (or regions) curated as drivers through copy-number change ------------------------
+# (LLMPP resources/curated/cn_drivers.tsv; separate from the mutation-nominated gene lists, rules in its Readme). One row
+# per gene x entity x event; gene is NA for region-only rows. Multi-study columns hold ';'-separated PMIDs; attribution
+# is 'type:pmid,pmid;type:pmid'.
+cn_file <- file.path(curated_dir, "cn_drivers.tsv")
+cn_drivers <- if (file.exists(cn_file)) {
+  suppressWarnings(read_tsv(cn_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(gene = na_if(trimws(gene), ""), entity, region, direction, cn_level, tier = as.integer(tier),
+              citekey = na_if(citekey, ""), pmid = na_if(pmid, ""), confirmed_by_pmid = na_if(confirmed_by_pmid, ""),
+              attribution = na_if(attribution, ""), notes = na_if(notes, ""), source_version = llmpp_version)
+} else tibble(gene = character(0), entity = character(0), region = character(0), direction = character(0),
+              cn_level = character(0), tier = integer(0), citekey = character(0), pmid = character(0),
+              confirmed_by_pmid = character(0), attribution = character(0), notes = character(0),
+              source_version = character(0))
+stopifnot(all(cn_drivers$direction %in% c("gain", "loss")),
+          all(cn_drivers$cn_level %in% c("amplification", "gain", "deep_loss", "loss")),
+          all(cn_drivers$tier %in% 1:2),
+          all(cn_drivers$direction == "gain" | cn_drivers$cn_level %in% c("deep_loss", "loss")),
+          all(cn_drivers$direction == "loss" | cn_drivers$cn_level %in% c("amplification", "gain")),
+          !anyDuplicated(cn_drivers[, c("gene", "entity", "region", "direction")]))
+# a gene row needs attribution evidence (otherwise it belongs in a region-only row)
+stopifnot(all(is.na(cn_drivers$gene) | !is.na(cn_drivers$attribution) | cn_drivers$tier == 2))
+bad_attr <- cn_drivers$attribution[!is.na(cn_drivers$attribution) &
+  !grepl("^(sole_gene|cis_expression|structural_variant|mutation|functional):[0-9]+(,[0-9]+)*(;(sole_gene|cis_expression|structural_variant|mutation|functional):[0-9]+(,[0-9]+)*)*$",
+         cn_drivers$attribution)]
+if (length(bad_attr)) stop("cn_drivers.tsv: malformed attribution: ", paste(bad_attr, collapse = " | "))
+uncited <- setdiff(na.omit(cn_drivers$citekey), citations$citekey)
+if (length(uncited)) message("cn_drivers.tsv citekeys with no citations row (add to misc/citations_details.tsv): ",
+                             paste(uncited, collapse = ", "))
+
+# --- driver rearrangements: established translocations / fusions that activate a gene (LLMPP
+# resources/curated/sv_drivers.tsv; one row per gene x entity; not tiered). Multi-study columns hold ';'-separated values.
+sv_file <- file.path(curated_dir, "sv_drivers.tsv")
+sv_drivers <- if (file.exists(sv_file)) {
+  suppressWarnings(read_tsv(sv_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(gene, entity, event, partners = na_if(partners, ""), citekey = na_if(citekey, ""), pmid = na_if(pmid, ""),
+              notes = na_if(notes, ""), source_version = llmpp_version)
+} else tibble(gene = character(0), entity = character(0), event = character(0), partners = character(0),
+              citekey = character(0), pmid = character(0), notes = character(0), source_version = character(0))
+stopifnot(!anyNA(sv_drivers$gene), !anyNA(sv_drivers$entity), !anyNA(sv_drivers$event), !anyNA(sv_drivers$pmid),
+          all(grepl("^[0-9]+(;[0-9]+)*$", sv_drivers$pmid)), !anyDuplicated(sv_drivers[, c("gene", "entity", "event")]))
+
+# --- gene biotypes: which curated genes have no protein-coding sequence (lncRNAs, miRNAs) ---------------------------
+# from Ensembl, fetched once into data-raw/gene_biotypes.tsv so the build needs no network; tools count "any mutation in
+# the gene" for the non-coding ones instead of coding mutations
+gene_biotypes <- utils::read.delim("data-raw/gene_biotypes.tsv", comment.char = "#", colClasses = "character")
+stopifnot(identical(names(gene_biotypes), c("gene", "biotype", "ensembl_source")), !anyDuplicated(gene_biotypes$gene))
+missing_biotype <- setdiff(unique(c(gene_entity$gene, ashm_regions$gene[ashm_regions$gene != "None"], classifier_genes$gene,
+                                     featured_genes$gene, na.omit(cn_drivers$gene), sv_drivers$gene)),
+                           gene_biotypes$gene)
+if (length(missing_biotype)) message("No biotype for ", length(missing_biotype), " gene(s) (refresh gene_biotypes.tsv): ",
+                                     paste(head(missing_biotype, 10), collapse = ", "))
+
 # --- write the database -------------------------------------------------------
 if (file.exists(out_db)) file.remove(out_db)
 con <- dbConnect(RSQLite::SQLite(), out_db)
@@ -139,6 +268,13 @@ on.exit(dbDisconnect(con))
 
 dbWriteTable(con, "gene_entity", as.data.frame(gene_entity), overwrite = TRUE)
 dbWriteTable(con, "ashm_regions", as.data.frame(ashm_regions), overwrite = TRUE)
+dbWriteTable(con, "citations", as.data.frame(citations), overwrite = TRUE)
+dbWriteTable(con, "classifier_genes", as.data.frame(classifier_genes), overwrite = TRUE)
+dbWriteTable(con, "gene_biotypes", as.data.frame(gene_biotypes), overwrite = TRUE)
+dbWriteTable(con, "featured_genes", as.data.frame(featured_genes), overwrite = TRUE)
+dbWriteTable(con, "gene_groups", as.data.frame(gene_groups), overwrite = TRUE)
+dbWriteTable(con, "cn_drivers", as.data.frame(cn_drivers), overwrite = TRUE)
+dbWriteTable(con, "sv_drivers", as.data.frame(sv_drivers), overwrite = TRUE)
 dbWriteTable(con, "build_info", data.frame(
   key   = c("source", "source_version", "built_at", "builder"),
   value = c("LLMPP resources/curated", llmpp_version,
@@ -150,7 +286,13 @@ dbExecute(con, "CREATE INDEX idx_ge_gene ON gene_entity(gene)")
 dbExecute(con, "CREATE INDEX idx_ge_entity ON gene_entity(entity)")
 dbExecute(con, "CREATE INDEX idx_ge_tier ON gene_entity(tier)")
 dbExecute(con, "CREATE INDEX idx_ashm_gene ON ashm_regions(gene)")
+dbExecute(con, "CREATE INDEX idx_cn_gene ON cn_drivers(gene)")
+dbExecute(con, "CREATE INDEX idx_sv_gene ON sv_drivers(gene)")
+dbExecute(con, "CREATE UNIQUE INDEX idx_cite_key ON citations(citekey)")
+dbExecute(con, "CREATE INDEX idx_classifier_gene ON classifier_genes(gene)")
+dbExecute(con, "CREATE UNIQUE INDEX idx_biotype_gene ON gene_biotypes(gene)")
 
-cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities)\n  ashm_regions: %d rows\n  version     : %s\n",
+cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  version     : %s\n",
             out_db, nrow(gene_entity), dplyr::n_distinct(gene_entity$gene),
-            dplyr::n_distinct(gene_entity$entity), nrow(ashm_regions), llmpp_version))
+            dplyr::n_distinct(gene_entity$entity), n_filled, nrow(citations),
+            nrow(ashm_regions), nrow(classifier_genes), dplyr::n_distinct(classifier_genes$gene), llmpp_version))

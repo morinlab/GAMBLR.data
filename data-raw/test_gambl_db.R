@@ -5,16 +5,15 @@
 # the GAMBLR.open accessors.
 #
 # Usage:
-#   Rscript data-raw/test_gambl_db.R [OUT_DB] [SAMPLE_DATA_RDA]
+#   Rscript data-raw/test_gambl_db.R [OUT_DB]
 #
-# Exits non-zero if any critical check fails. The optional SAMPLE_DATA_RDA
-# enables a regression check (DB row counts vs the in-memory frames).
+# Exits non-zero if any critical check fails. For a regression check against
+# the previous build, run data-raw/compare_bundle_changes.R.
 
 suppressMessages({ library(DBI); library(RSQLite) })
 
 args   <- commandArgs(trailingOnly = TRUE)
 db     <- if (length(args) >= 1) args[[1]] else "gambl_mutations.db"
-rda    <- if (length(args) >= 2) args[[2]] else "data/sample_data.rda"
 
 fails <- 0L
 check <- function(cond, msg) {
@@ -31,12 +30,12 @@ cols <- function(t) dbListFields(con, t)
 builds_in <- function(t) sort(dbGetQuery(con, sprintf("SELECT DISTINCT genome_build g FROM %s", t))$g)
 
 cat("== tables present ==\n")
-for (t in c("maf","seg","bedpe","sample_meta","sample_study","variant_pipeline","build_info"))
+for (t in c("maf","seg","bedpe","sample_meta","sample_study","variant_pipeline","patient_outcomes","build_info"))
   check(t %in% tbls, sprintf("table %s exists", t))
 check(!("ashm" %in% tbls), "table ashm does NOT exist (merged into maf)")
 
 cat("\n== row counts (all > 0) ==\n")
-for (t in c("maf","seg","bedpe","sample_meta","sample_study","variant_pipeline")) {
+for (t in c("maf","seg","bedpe","sample_meta","sample_study","variant_pipeline","patient_outcomes")) {
   cnt <- if (t %in% tbls) n(t) else 0
   check(cnt > 0, sprintf("%-11s has %d rows", t, cnt))
 }
@@ -51,11 +50,13 @@ cat("\n== required columns present (what the accessors filter on) ==\n")
 req <- list(
   maf   = c("mutation_id","Chromosome","Start_Position","End_Position","Tumor_Sample_Barcode",
             "Pipeline","Hugo_Symbol","Variant_Classification","t_alt_count","genome_build"),
-  seg   = c("ID","chrom","start","end","CN","genome_build"),
+  seg   = c("ID","chrom","start","end","CN","seg_seq_type","cn_pipeline","cn_type","genome_build"),
   bedpe = c("tumour_sample_id","CHROM_A","START_A","CHROM_B","START_B","VAF_tumour","SCORE","FILTER","genome_build"),
   sample_meta = c("sample_id","Tumor_Sample_Barcode","seq_type","study"),
   sample_study = c("sample_id","study","study_id","reference_PMID"),
-  variant_pipeline = c("mutation_id","Pipeline")
+  variant_pipeline = c("mutation_id","Pipeline"),
+  # the columns every released study has (others depend on data-raw/public_outcome_studies.tsv)
+  patient_outcomes = c("patient_id","CODE_OS","OS_YEARS")
 )
 for (t in names(req)) if (t %in% tbls) {
   missing <- setdiff(req[[t]], cols(t))
@@ -71,12 +72,43 @@ cat("\n== indexes present ==\n")
 # this check always failed regardless of any other change. Fixed here to
 # assert indexes that actually exist.
 idx <- dbGetQuery(con, "SELECT name FROM sqlite_master WHERE type='index'")$name
-for (i in c("idx_maf_pos","idx_maf_sample","idx_maf_pipe","idx_maf_mutation_id",
+for (i in c("idx_maf_pos","idx_maf_sample","idx_maf_mutation_id",
             "idx_seg_sample",
             "idx_bedpe_sample","idx_bedpe_pos_a","idx_bedpe_pos_b",
             "idx_study_sample","idx_study_study",
-            "idx_vp_pipe","idx_vp_mutation_id"))
+            "idx_vp_mutation_id","idx_outcomes_patient"))
   check(i %in% idx, sprintf("index %s", i))
+
+cat("\n== patient_outcomes ==\n")
+if ("patient_outcomes" %in% tbls) {
+  check(dbGetQuery(con, "SELECT COUNT(*) - COUNT(DISTINCT patient_id) d FROM patient_outcomes")$d == 0,
+        "patient_outcomes has one row per patient")
+  check(dbGetQuery(con, "SELECT COUNT(*) n FROM patient_outcomes WHERE patient_id NOT IN (SELECT patient_id FROM sample_meta)")$n == 0,
+        "every patient_outcomes patient is in sample_meta")
+  check(!any(c("sex", "cause_of_death", "hiv_status", "tx_primary") %in% cols("patient_outcomes")),
+        "patient_outcomes has no excluded columns (sex, cause_of_death, hiv_status, tx_primary)")
+  # outcomes only for the studies in data-raw/public_outcome_studies.tsv, and IPI only where that file releases it
+  studies <- read.delim("data-raw/public_outcome_studies.tsv", comment.char = "#", stringsAsFactors = FALSE)
+  in_list <- function(x) paste0("('", paste(x, collapse = "','"), "')")
+  has_ipi <- "IPI" %in% cols("patient_outcomes")
+  print(dbGetQuery(con, paste(
+    "SELECT s.study, COUNT(DISTINCT o.patient_id) n_patients",
+    if (has_ipi) ", COUNT(DISTINCT CASE WHEN o.IPI IS NOT NULL THEN o.patient_id END) n_with_IPI",
+    "FROM patient_outcomes o JOIN (SELECT DISTINCT patient_id, study FROM sample_meta) s",
+    "ON s.patient_id = o.patient_id WHERE s.study IN", in_list(studies$study), "GROUP BY s.study")), row.names = FALSE)
+  # a patient's outcomes are released through any of their studies, so each must have a sample in one that releases them
+  check(dbGetQuery(con, paste("SELECT COUNT(*) n FROM patient_outcomes WHERE patient_id NOT IN",
+                              "(SELECT patient_id FROM sample_meta WHERE study IN", in_list(studies$study), ")"))$n == 0,
+        "every patient with outcomes has a sample in a study that releases outcomes")
+  if (has_ipi) {
+    ipi_studies <- studies$study[grepl("IPI", studies$groups)]
+    check(dbGetQuery(con, paste("SELECT COUNT(*) n FROM patient_outcomes WHERE IPI IS NOT NULL AND patient_id NOT IN",
+                                "(SELECT patient_id FROM sample_meta WHERE study IN", in_list(ipi_studies), ")"))$n == 0,
+          "every patient with IPI has a sample in a study that releases IPI")
+    check(dbGetQuery(con, "SELECT COUNT(*) n FROM patient_outcomes WHERE IPI IS NOT NULL AND IPI NOT BETWEEN 0 AND 5")$n == 0,
+          "IPI is 0-5 where present")
+  }
+}
 
 cat("\n== pipelines present ==\n")
 # Pipeline is normalized to lowercase at write time (see write_mutations_db.R)
@@ -103,27 +135,29 @@ if ("build_info" %in% tbls) {
         sprintf("build_info n_variant_pipeline == COUNT(variant_pipeline)"))
 }
 
-cat("\n== regression vs sample_data.rda (optional) ==\n")
-if (file.exists(rda)) {
-  e <- new.env(); load(rda, envir = e); sd <- get("sample_data", envir = e)
-  rda_rows <- function(t) sum(vapply(c("grch37","hg38"),
-                       function(b) { x <- sd[[b]][[t]]; if (is.null(x)) 0L else nrow(x) }, integer(1)))
-  for (t in c("seg","bedpe")) {
-    expect <- rda_rows(t)
-    check(expect == n(t), sprintf("%-6s DB rows (%d) == sample_data rows (%d)", t, n(t), expect))
+
+cat("\n== genome coverage includes every curated aSHM region ==\n")
+# The regions GAMBLR.chat and Lymphopedia report on (the curated catalogue in inst/extdata/gambl_reference.db) must
+# all be ones the bundle pulled every genome mutation for; otherwise they'd show 0% instead of "no data".
+check("genome_coverage" %in% tbls, "table genome_coverage exists")
+ref_db <- "inst/extdata/gambl_reference.db"
+if ("genome_coverage" %in% tbls && file.exists(ref_db)) {
+  ref <- dbConnect(SQLite(), ref_db, flags = SQLITE_RO)
+  curated <- dbGetQuery(ref, 'SELECT gene, region, chrom, start, "end", build FROM ashm_regions')
+  dbDisconnect(ref)
+  cov <- dbGetQuery(con, "SELECT genome_build, chrom, start, \"end\" FROM genome_coverage WHERE source = 'aSHM region'")
+  for (b in c("grch37", "hg38")) {
+    x <- curated[curated$build == b, ]
+    cb <- cov[cov$genome_build == b, ]
+    inside <- vapply(seq_len(nrow(x)), function(i) any(cb$chrom == sub("^chr", "", x$chrom[i]) &
+                                                       cb$start <= x$start[i] & cb$end >= x$end[i]), logical(1))
+    check(all(inside), sprintf("%s: all %d curated aSHM regions are in genome_coverage%s", b, nrow(x),
+                               if (any(!inside)) paste0(" (missing: ", paste(x$gene[!inside], x$region[!inside],
+                                                                            collapse = ", "), ")") else ""))
   }
-  # maf no longer has an exact-equality invariant against the legacy .rda:
-  # the DB's maf now also absorbs what used to be a separate ashm pull,
-  # deduplicated against it at write time (see write_mutations_db.R), so the
-  # new count is expected to be somewhere between the old maf alone (nothing
-  # was ever removed from maf's own content) and old maf + old ashm combined
-  # (the ceiling, only reached if the two pulls never overlapped at all).
-  old_maf <- rda_rows("maf")
-  old_ashm <- rda_rows("ashm")
-  check(n("maf") >= old_maf && n("maf") <= old_maf + old_ashm,
-        sprintf("maf DB rows (%d) within [old maf (%d), old maf+ashm (%d)]",
-                n("maf"), old_maf, old_maf + old_ashm))
-} else cat("  [skip] no", rda, "(fresh GSC build has no legacy .rda — expected)\n")
+} else if (!file.exists(ref_db)) {
+  cat("  [SKIP] run from the GAMBLR.data root to compare against inst/extdata/gambl_reference.db\n")
+}
 
 cat(sprintf("\n==== %s: %d check(s) failed ====\n", if (fails==0) "ALL PASSED" else "FAILURES", fails))
 if (fails > 0) quit(status = 1)

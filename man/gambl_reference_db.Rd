@@ -17,7 +17,8 @@ A DBIConnection.
 \description{
 Returns a (cached) read-only DBI connection to the normalized
 SQLite reference database built from the LLMPP curated gene lists. This is the
-shared backing store used by \code{\link[=get_genes]{get_genes()}} (and intended for the Lymphopedia
+shared backing store used by \code{\link[=get_genes]{get_genes()}}, \code{\link[=get_gene_evidence]{get_gene_evidence()}} and
+\code{\link[=get_citations]{get_citations()}} (and intended for the Lymphopedia
 wiki / data API), replacing the versioned \verb{lymphoma_genes_*} .rda objects.
 }
 \details{
@@ -28,8 +29,10 @@ bundled inside the package (\code{inst/extdata/gambl_reference.db}).
 \section{Table reference}{
 \tabular{lll}{
    Table \tab Grain \tab Key columns \cr
-   \code{gene_entity} \tab one row per gene x lymphoma entity \tab \verb{gene, ensembl_gene_id, entity, tier, ashm, qc, citekey, pmid, mutation_effect, extra} (JSON of entity-specific fields), \code{source_version} \cr
+   \code{gene_entity} \tab one row per gene x lymphoma entity \tab \verb{gene, ensembl_gene_id, entity, tier, ashm, qc, citekey, pmid} (the supporting study), \verb{mutation_effect, effect_citekey, effect_pmid} (the study supporting the effect), \code{extra} (JSON of entity-specific fields), \code{source_version} \cr
+   \code{citations} \tab one row per supporting study \tab \verb{citekey, pmid, date, methodology, n_tumour_normal, n_unpaired_tumours, n_cell_lines, citation} (full reference), \code{source_version} \cr
    \code{ashm_regions} \tab one row per gene x aSHM region x genome build \tab \verb{gene, chrom, start, end, region, regulatory_comment, build, source_version} \cr
+   \code{classifier_genes} \tab one row per classifier feature that names a gene (LymphGen, DLBClass; from GAMBLR.utils' classifier tables) \tab \verb{classifier, gene, feature, data_type} (ssm, cnv or sv), \code{subgroup} (the LymphGen subgroup; NA for DLBClass), \code{classifier_feature} \cr
    \code{build_info} \tab key/value \tab provenance: \code{source} (LLMPP resources/curated), \code{source_version}, \code{built_at}, \code{builder} \cr
 }
 

@@ -28,7 +28,23 @@ if (!file.exists("config.yml") && !nzchar(Sys.getenv("R_CONFIG_FILE"))) {
 # Shadows the package function for the rest of this script, so every call
 # site (there are ~13) picks this up in one place.
 get_gambl_metadata <- function(...) {
-    GAMBLR.results::get_gambl_metadata(..., min_corrected_cov = 0)
+    GAMBLR.results::get_gambl_metadata(..., min_corrected_cov = 0) %>%
+        standardize_coo()
+}
+
+# The gambl metadata spells an unclassified COO call both "UNCLASS" and
+# "Unclassified" (and the published sheets vary too). Force one spelling,
+# UNCLASS, everywhere in the bundle so COO groupings don't split in two.
+# Applied in the wrapper above and again to the final public sample_meta.
+standardize_coo <- function(df, cols = c("COO_consensus")) {
+    for (col in intersect(cols, colnames(df))) {
+        df[[col]] <- ifelse(
+            grepl("^unclass(ified)?$", trimws(df[[col]]), ignore.case = TRUE),
+            "UNCLASS",
+            df[[col]]
+        )
+    }
+    df
 }
 
 # Global variables definition
@@ -56,7 +72,25 @@ pmids <- list(
     "Chapuy_DLBCL" = 29713087,
     "Chapuy_other" = 22343534,
     "Arthur_DLBCL" = 30275490,
-    "Hilton_DLBCL" = 37319384
+    "Hilton_DLBCL" = 37319384,
+    "Morin_2013" = 23699601,
+    "Kridel_FL" = 27959929,
+    "Wienand_cHL" = 31816062,
+    "Morin_2016" = 26647218,
+    "Pararajalingam_MCL" = 32160292,
+    "Nadeu_MCL" = 32584970,
+    "Kalmbach_FL" = 37563306,
+    "Zhou_BL" = 31300419,
+    "Lopez_BL" = 30926794,
+    "Collinge_HGBL" = 40674706
+)
+
+# NCI_DLBCL_Golub mixes exomes from three studies, one per pathology: DLBCL (Lohr 2012), cHL (Wienand 2019) and PMBCL
+# (Chapuy 2019 -- PMID to fill in once the paper is in morinlab.bib; NA until then)
+golub_studies <- data.frame(
+    pathology = c("DLBCL", "cHL", "PMBCL"),
+    study = c("Lohr", "Wienand", "Chapuy_PMBL"),
+    reference_PMID = c(pmids$Chapuy_other, pmids$Wienand_cHL, NA_real_)
 )
 
 maf_columns_to_keep <- c(
@@ -78,7 +112,86 @@ all_cols <- c(
 # aliases (e.g. old/new HGNC histone names) so the Hugo_Symbol %in%
 # all_lymphoma_genes filters below don't drop rows annotated under a gene's
 # other name.
-all_lymphoma_genes <- GAMBLR.utils::expand_gene_aliases(lymphoma_genes_comprehensive$Gene)
+# The genes Lymphopedia has pages for -- tier 1 in at least one entity in the LLMPP gene lists, every aSHM gene
+# (MIR142 for MIR142HG), every gene with a mutation feature in a GAMBL classifier (LymphGen, DLBClass; the
+# classifier_genes table) and the curated featured genes (the featured_genes table) -- plus the older comprehensive DLBCL list, all from this package's reference database. The
+# comprehensive list alone (235 genes) left 66 of them, e.g. CCND1, BIRC3, NSD2/WHSC1, TERT, POT1 and PVT1, with no
+# genome calls. Tier 2/3-only genes aren't added (about 113 Mb more of windows; decision 2026-11-28).
+site_genes <- local({
+    con <- DBI::dbConnect(RSQLite::SQLite(), "inst/extdata/gambl_reference.db", flags = RSQLite::SQLITE_RO)
+    on.exit(DBI::dbDisconnect(con))
+    tier1 <- DBI::dbGetQuery(con, "SELECT DISTINCT gene FROM gene_entity WHERE tier = 1")$gene
+    ashm <- DBI::dbGetQuery(con, "SELECT DISTINCT gene FROM ashm_regions WHERE gene != 'None'")$gene
+    stopifnot("rebuild the reference database first (data-raw/build_reference_db.R)" =
+                  "classifier_genes" %in% DBI::dbListTables(con))
+    classifier <- DBI::dbGetQuery(con, "SELECT DISTINCT gene FROM classifier_genes WHERE data_type = 'ssm'")$gene
+    # curated extras (LLMPP lymphopedia_featured_genes.tsv), e.g. tier 2 genes Lymphopedia features
+    featured <- if ("featured_genes" %in% DBI::dbListTables(con)) DBI::dbGetQuery(con, "SELECT gene FROM featured_genes")$gene
+                else character(0)
+    # genes of Lymphopedia's group pages (LLMPP lymphopedia_gene_groups.tsv), e.g. the IGH constant genes
+    grouped <- if ("gene_groups" %in% DBI::dbListTables(con)) DBI::dbGetQuery(con, "SELECT gene FROM gene_groups")$gene
+               else character(0)
+    unique(c(tier1, ashm, ifelse(ashm == "MIR142HG", "MIR142", ashm), classifier, featured, grouped))
+})
+all_lymphoma_genes <- GAMBLR.utils::expand_gene_aliases(unique(c(lymphoma_genes_comprehensive$Gene, site_genes)))
+
+# Genes whose grch37 SLMS-3 annotation is replaced by their hg38 calls lifted to grch37 (hg38 annotation kept): the
+# grch37 annotation is wrong for them and re-annotating every sample isn't practical (decision 2026-11-28).
+#   MAP3K14: grch37 annotates on a non-coding transcript (ENST00000344686), so coding changes are "RNA", and calls in
+#            the 3' end (overlapping MAP3K14-AS1) aren't labelled MAP3K14 at all; hg38 uses ENST00000376926.
+#   LCOR:    grch37 mixes transcripts, mostly the short isoform (ENST00000286067, protein positions 310 lower than
+#            hg38's full-length ENST00000421806), so calls in the long isoform's exons are 5' flank and some intronic
+#            calls are missense.
+hg38_annotated_genes <- c("MAP3K14", "LCOR")
+
+# Read-through symbols that SLMS-3's annotation gives to calls in a lymphoma gene's own coding sequence, in both builds,
+# so the gene loses most of its calls to the Hugo_Symbol filter (decision 2026-12-04):
+#   CSNK2B: most CSNK2B calls are annotated on the CSNK2B-LY6G5B-1181 read-through (grch37 ENST00000375880; hg38 calls it
+#           AL662899.4, ENST00000617558), whose protein numbering is 19 residues behind CSNK2B's (read-through Q182* is
+#           CSNK2B Q201*). In GAMBL DLBCL, 20 of 26 non-silent CSNK2B calls carried the read-through symbol.
+# Calls inside the gene (gene coordinates, per build) get its symbol and their protein positions shifted by the offset;
+# Transcript_ID and HGVSc stay the read-through's. Calls in the read-through's other part (LY6G5B) are left alone.
+readthrough_relabel <- data.frame(
+    symbol = c("CSNK2B-LY6G5B-1181", "AL662899.4"),
+    projection = c("grch37", "hg38"),
+    gene = "CSNK2B",
+    chrom = "6",
+    start = c(31633013, 31665226),
+    end = c(31638120, 31670343),
+    protein_offset = 19
+)
+shift_protein <- function(x, offset) {
+    # first residue number in p.Gln182Ter / p.Q182* / 182/215 / 182-183 strings
+    out <- x
+    has <- !is.na(x) & grepl("[0-9]", x)
+    out[has] <- vapply(x[has], function(s) {
+        m <- regmatches(s, gregexpr("[0-9]+", s))[[1]]
+        pieces <- regmatches(s, gregexpr("[0-9]+", s), invert = TRUE)[[1]]
+        # shift every residue number except a trailing protein length after "/"
+        shifted <- as.character(as.integer(m) + offset)
+        if (grepl("/[0-9]+$", s)) shifted[length(shifted)] <- m[length(m)]
+        paste0(c(rbind(pieces[-length(pieces)], shifted), pieces[length(pieces)]), collapse = "")
+    }, character(1))
+    out
+}
+relabel_readthrough <- function(maf, projection) {
+    rules <- readthrough_relabel[readthrough_relabel$projection == projection, , drop = FALSE]
+    for (i in seq_len(nrow(rules))) {
+        r <- rules[i, ]
+        hit <- maf$Hugo_Symbol %in% r$symbol & sub("^chr", "", as.character(maf$Chromosome)) == r$chrom &
+            maf$Start_Position >= r$start & maf$Start_Position <= r$end
+        hit[is.na(hit)] <- FALSE
+        if (!any(hit)) next
+        maf$Hugo_Symbol[hit] <- r$gene
+        for (col in intersect(c("HGVSp_Short", "HGVSp", "Protein_position"), colnames(maf))) {
+            maf[[col]][hit] <- shift_protein(as.character(maf[[col]][hit]), r$protein_offset)
+        }
+        message(sprintf("[DIAG] relabel_readthrough(%s): %d %s call(s) -> %s (protein positions +%d)",
+                        projection, sum(hit), r$symbol, r$gene, r$protein_offset))
+    }
+    maf
+}
+message("[DIAG] gene windows for ", length(all_lymphoma_genes), " gene symbols (with aliases)")
 
 # Captured once, up front -- referenced by pull_data()'s diagnostics below.
 # GAMBLR.data:::coding_class is a lazy-loaded internal object; reading it on
@@ -177,7 +290,7 @@ pull_data <- function(
     diag_summary_maf(raw %>% filter(Variant_Classification %in% diag_coding_class),
                       paste0(call_label, ": raw, pre Hugo_Symbol filter, coding-classified only"))
 
-    slms3 <- raw %>%
+    slms3 <- relabel_readthrough(raw, pull_projection) %>%
     filter(Hugo_Symbol %in% all_lymphoma_genes) %>%
     select(
         all_of(all_cols)
@@ -294,6 +407,22 @@ bl_data$meta_to_bundle <- read_xlsx(
 
 diag_summary(bl_data$meta_to_bundle, "bl_data$meta_to_bundle", study_col = "cohort")
 
+# Where each Thomas BL patient was treated (Table S1's "Tissue source site"), and its country: the paper's survival
+# analyses left out Uganda and Brazil (missing data and batch effects), so a test of its claims needs them. Joined onto
+# the BL_Thomas samples in the metadata fixing below; NA for every other study.
+site_country_of <- c(
+    "BC Cancer" = "Canada", "Belo Horizonte" = "Brazil", "Children's Oncology Group" = "USA",
+    "Lyon University Hospital" = "France", "Massachusetts General Hospital" = "USA",
+    "Memorial Sloan Kettering Cancer Center" = "USA", "National Cancer Institude" = "USA",
+    "Robert-Bosch Hospital" = "Germany", "St Mary's Lacor Hospital" = "Uganda",
+    "St. Jude Children's Research Hospital" = "USA", "Uganda Cancer Institute" = "Uganda",
+    "Washington University in St. Louis" = "USA")
+bl_sites <- bl_data$meta %>%
+    transmute(sample_id = `Genome sample id`, tissue_source_site = `Tissue source site`,
+              site_country = unname(site_country_of[`Tissue source site`])) %>%
+    filter(!is.na(sample_id), sample_id != "NA")
+stopifnot(!anyNA(bl_sites$site_country[!is.na(bl_sites$tissue_source_site)]))
+
 bl_data$ssm_to_bundle <- read_xlsx(
         "inst/extdata/studies/BL_Thomas.xlsx",
         sheet = 6
@@ -306,19 +435,6 @@ bl_data$ssm_to_bundle <- read_xlsx(
     filter(Tumor_Sample_Barcode %in% bl_data$meta_to_bundle$sample_id)
 
 
-bl_data$cnv_to_bundle <- read_xlsx(
-        "inst/extdata/studies/BL_Thomas.xlsx",
-        sheet = 4
-    ) %>%
-    select(-normal_biospecimen_id) %>%
-    rename(
-        "ID" = "tumor_biospecimen_id",
-        "log.ratio" = "depth.ratio"
-    ) %>%
-    mutate(LOH_flag = NA, .after = end) %>%
-    filter(ID %in% bl_data$meta_to_bundle$sample_id) %>%
-	mutate(CN = round(2 * 2^log.ratio))
-
 # study_id mirrors sample_id here (not patient_id): the xlsx's own
 # "Genome sample id" column was already adopted directly as sample_id, and
 # patient_id is patient-level, not sample-level -- ambiguous for any cohort
@@ -330,6 +446,14 @@ thomas_bl_study <- data.frame(
     study_id = as.character(bl_data$meta_to_bundle$sample_id),
     reference_PMID = pmids$Thomas_BL
 )
+
+
+# Grande et al. 2019 published a subset of these BLs first; the xlsx marks them in "Publication status"
+grande_study <- bl_data$meta %>%
+    filter(`Publication status` == "Grande et al,2019") %>%
+    transmute(sample_id = as.character(`Genome sample id`), study = "Grande",
+              study_id = as.character(`Genome sample id`), reference_PMID = pmids$Grande_BL) %>%
+    filter(sample_id %in% bl_data$meta_to_bundle$sample_id)
 
 
 # --- Dreval FL (grch37, genome) ---------------------------------------------
@@ -379,15 +503,6 @@ fl_data$ssm_to_bundle  <- fl_data$ssm_to_bundle %>%
 
 diag_summary_maf(fl_data$ssm_to_bundle, "fl_data$ssm_to_bundle (raw, as read from xlsx sheet 2)", study_lookup = data.frame(sample_id = fl_data$meta_to_bundle$sample_id, study = "FL_Dreval"))
 
-fl_data$cnv_to_bundle <- read_xlsx(
-        "inst/extdata/studies/FL_Dreval.xlsx",
-        sheet = 3
-    ) %>%
-    rename(
-        "ID" = "Tumor_Sample_Barcode"
-    ) %>%
-    mutate(CN = round(2 * 2^log.ratio))
-
 # study_id mirrors sample_id, not patient_id -- see thomas_bl_study above.
 dreval_study <- data.frame(
     sample_id = fl_data$meta_to_bundle$sample_id,
@@ -395,6 +510,19 @@ dreval_study <- data.frame(
     study_id = as.character(fl_data$meta_to_bundle$sample_id),
     reference_PMID = pmids$Dreval_FL
 )
+
+
+# Some of these genomes were published earlier; the xlsx's "Reference" column names the study (MMML-seq is the
+# ICGC MALY-DE data, already covered by Dreval; "Newly sequenced" means none). "Arthur et al,2018" is left out:
+# arthur_study below already has those genomes, from Arthur's own table (with its case IDs as study_id).
+dreval_prior_refs <- c("Morin et al,2013" = "Morin_2013", "Kridel et al,2016" = "Kridel")
+dreval_prior_pmids <- c(Morin_2013 = pmids$Morin_2013, Kridel = pmids$Kridel_FL)
+dreval_prior_study <- fl_data$meta %>%
+    filter(Reference %in% names(dreval_prior_refs)) %>%
+    transmute(sample_id = as.character(`Genome sample id`), study = unname(dreval_prior_refs[Reference]),
+              study_id = as.character(`Genome sample id`)) %>%
+    mutate(reference_PMID = unname(dreval_prior_pmids[study])) %>%
+    filter(sample_id %in% fl_data$meta_to_bundle$sample_id)
 
 
 # --- Thomas DLBCL (hg38, genome) --------------------------------------------
@@ -435,19 +563,6 @@ dlbcl_data$ssm_to_bundle <- read_xlsx(
     ) %>%
     select(names(GAMBLR.helpers:::maf_header[1:45])) %>%
     filter(Tumor_Sample_Barcode %in% dlbcl_data$meta_to_bundle$sample_id)
-
-dlbcl_data$cnv_to_bundle <- read_xlsx(
-        "inst/extdata/studies/BL_Thomas.xlsx",
-        sheet = 4
-    ) %>%
-    select(-normal_biospecimen_id) %>%
-    rename(
-        "ID" = "tumor_biospecimen_id",
-        "log.ratio" = "depth.ratio"
-    ) %>%
-    mutate(LOH_flag = NA, .after = end) %>%
-    filter(ID %in% dlbcl_data$meta_to_bundle$sample_id) %>%
-	mutate(CN = round(2 * 2^log.ratio))
 
 # study_id mirrors sample_id, not patient_id -- see thomas_bl_study above.
 thomas_dlbcl_study <- data.frame(
@@ -547,7 +662,7 @@ chapuy_data$meta <- get_gambl_metadata() %>%
 
 golub_data$meta <- get_gambl_metadata() %>%
     dplyr::filter(cohort == "NCI_DLBCL_Golub") %>%
-    mutate(reference_PMID = pmids$Chapuy_other) %>%
+    mutate(reference_PMID = golub_studies$reference_PMID[match(pathology, golub_studies$pathology)]) %>%
     mutate(genetic_subgroup = lymphgen)
 
 all_capture_meta <- bind_rows(
@@ -585,10 +700,11 @@ chapuy_study <- data.frame(
 )
 golub_study <- data.frame(
     sample_id = golub_data$meta$sample_id,
-    study = "NCI_Golub",
+    study = golub_studies$study[match(golub_data$meta$pathology, golub_studies$pathology)],
     study_id = NA_character_,
-    reference_PMID = pmids$Chapuy_other
+    reference_PMID = golub_studies$reference_PMID[match(golub_data$meta$pathology, golub_studies$pathology)]
 )
+stopifnot(!anyNA(golub_study$study))   # a pathology in this cohort that golub_studies doesn't name
 
 # Add data from Reddy paper's own original variant calls (distinct from the
 # SLMS-3 recall above -- this is the as-published set, kept as its own
@@ -596,7 +712,9 @@ golub_study <- data.frame(
 reddy_original_maf <- read_tsv(
     "inst/extdata/studies/reddy_original_variants_with_VAF.maf.gz"
 ) %>%
-    select(any_of(all_cols))
+    select(any_of(all_cols)) %>%
+    # the published file's grch37 chromosomes are chr-prefixed (chr3); GAMBL's grch37 calls aren't (3)
+    mutate(Chromosome = sub("^chr", "", as.character(Chromosome)))
 
 
 # --- DLBCL cell lines --------------------------------------------------------
@@ -627,18 +745,6 @@ cell_lines_data$meta_to_bundle <- data.frame(
 )
 
 colnames(cell_lines_data$meta_to_bundle) <- colnames_for_bundled_meta
-
-cell_lines_data$grch37$cnv_to_bundle <- get_cn_segments(
-    these_samples_metadata = cell_lines_data$meta,
-    projection="grch37"
-) %>%
-    dplyr::select(all_of(c("ID","chrom","start","end","LOH_flag","log.ratio","CN","seg_seq_type")))
-
-cell_lines_data$hg38$cnv_to_bundle <- get_cn_segments(
-    these_samples_metadata = cell_lines_data$meta,
-    projection="hg38"
-) %>%
-    dplyr::select(all_of(c("ID","chrom","start","end","LOH_flag","log.ratio","CN","seg_seq_type")))
 
 # No sample_study row for cell lines -- no published cohort applies to them
 # (matches the previous Study=NA behaviour for this group).
@@ -733,6 +839,83 @@ hilton_study <- data.frame(
 )
 
 
+# --- MCL (genome + capture; MCL_Morin hg38, MCL_Barcelona and the cell lines grch37) -------------------------
+# Study membership per sample from inst/extdata/studies/MCL_studies.tsv (from the gambl deposit records):
+# Pararajalingam 2020 (MCL_Morin genomes and exomes), Nadeu 2020 (MCL_Barcelona), and "GAMBL unpublished" for the
+# other BC Cancer MCL_Morin genomes. The cell lines get no study row, like the DLBCL cell lines.
+mcl_cohorts <- c("MCL_Barcelona", "MCL_CellLines", "MCL_Morin", "MCL_Morin-exomes")
+mcl_studies <- read.delim("inst/extdata/studies/MCL_studies.tsv", comment.char = "#", colClasses = "character")
+mcl_study_label <- c("Pararajalingam" = "MCL_Pararajalingam", "Nadeu" = "MCL_Nadeu", "GAMBL unpublished" = "GAMBL_unpublished")
+mcl_study_pmid <- c("Pararajalingam" = pmids$Pararajalingam_MCL, "Nadeu" = pmids$Nadeu_MCL, "GAMBL unpublished" = NA_real_)
+
+mcl_meta <- get_gambl_metadata() %>%
+    filter(cohort %in% mcl_cohorts, seq_type %in% c("genome", "capture"))
+mcl_meta_study <- mcl_studies$study[match(paste(mcl_meta$sample_id, mcl_meta$seq_type),
+                                          paste(mcl_studies$sample_id, mcl_studies$seq_type))]
+mcl_meta <- mcl_meta %>%
+    mutate(
+        # becomes sample_meta$study (the cohort column is renamed to study below, as for every block)
+        cohort = ifelse(is.na(mcl_meta_study), ifelse(cohort == "MCL_CellLines", "MCL_cell_lines", cohort),
+                        unname(mcl_study_label[mcl_meta_study])),
+        reference_PMID = unname(mcl_study_pmid[mcl_meta_study])
+    )
+message(sprintf("[DIAG] mcl_meta: %d samples (%s)", nrow(mcl_meta),
+                paste(names(table(mcl_meta$cohort)), table(mcl_meta$cohort), collapse = ", ")))
+diag_missing(mcl_studies$sample_id, mcl_meta$sample_id, "MCL_studies.tsv sample_ids -> get_gambl_metadata() (listed but not found live)")
+
+mcl_study <- mcl_studies %>%
+    filter(sample_id %in% mcl_meta$sample_id) %>%
+    transmute(sample_id, study = sub(" ", "_", study), study_id = sample_id,
+              reference_PMID = unname(mcl_study_pmid[study]))
+
+
+# --- Published GAMBL cohorts bundled whole (every sample in one paper) -------
+# FL_Ott: Kalmbach et al. 2023 (164 FL exomes). BL_UK_Pediatric: Zhou et al. 2019 (73 sporadic paediatric BL exomes,
+# CCLG tissue bank; the paper's cohort is paediatric, median age 8, range 0-19). BL_ICGC: 17 paediatric BL genomes from
+# ICGC MMML-Seq, credited to Lopez et al. 2019 (39 sporadic BL genomes); gambl's deposit info credits their EGA study
+# (EGAS00001001692) to PCAWG 2020, but Lopez is the BL paper (decision 2026-11-28). All are marked published in gambl's
+# deposit info; none shares patients with the other bundled cohorts. BL_panea (Panea 2019) is left out for now: tumour-only exomes with no EBV status.
+published_cohorts <- data.frame(
+    cohort = c("FL_Ott", "BL_UK_Pediatric", "BL_ICGC"),
+    study = c("Kalmbach", "Zhou", "Lopez"),
+    meta_study = c("FL_Kalmbach", "BL_Zhou", "BL_Lopez"),
+    reference_PMID = c(pmids$Kalmbach_FL, pmids$Zhou_BL, pmids$Lopez_BL)
+)
+published_meta <- get_gambl_metadata() %>%
+    filter(cohort %in% published_cohorts$cohort, seq_type %in% c("genome", "capture"))
+published_row <- match(published_meta$cohort, published_cohorts$cohort)
+published_study <- published_meta %>%
+    transmute(sample_id, study = published_cohorts$study[published_row], study_id = sample_id,
+              reference_PMID = published_cohorts$reference_PMID[published_row])
+published_meta <- published_meta %>%
+    # becomes sample_meta$study (the cohort column is renamed to study below, as for every block)
+    mutate(cohort = published_cohorts$meta_study[published_row],
+           reference_PMID = published_cohorts$reference_PMID[published_row])
+message(sprintf("[DIAG] published_meta: %d samples (%s)", nrow(published_meta),
+                paste(names(table(published_meta$cohort)), table(published_meta$cohort), collapse = ", ")))
+stopifnot(all(published_cohorts$meta_study %in% published_meta$cohort))
+
+
+# --- Collinge HGBCL-NOS (capture + genome) -----------------------------------
+# Collinge et al. 2025: the LLMPP HGBCL-NOS cohort (48 exomes, 12 genomes in GAMBL), listed in
+# inst/extdata/studies/HGBL_Collinge.tsv with the paper's own sample IDs. Its tumours come from several GAMBL cohorts
+# (LLMPP_DLBCL, LLMPP_HGBL-NOS, LLMPP_HGBL-DH-BCL2, LLMPP_P01), so they're selected by sample, not by cohort. Their
+# pathology comes from gambl's sample sheets, which follow the paper: the submitted HGBCL-NOS, or HGBL-DH-BCL2 for
+# the double-hits (by FISH, or a cryptic rearrangement found by sequencing); the central review isn't used.
+collinge_samples <- read.delim("inst/extdata/studies/HGBL_Collinge.tsv", comment.char = "#", colClasses = "character")
+collinge_meta <- get_gambl_metadata() %>%
+    filter(paste(sample_id, seq_type) %in% paste(collinge_samples$sample_id, collinge_samples$seq_type)) %>%
+    # becomes sample_meta$study (the cohort column is renamed to study below, as for every block)
+    mutate(cohort = "HGBL_Collinge", reference_PMID = pmids$Collinge_HGBL)
+diag_missing(collinge_samples$sample_id, collinge_meta$sample_id, "HGBL_Collinge.tsv sample_ids -> get_gambl_metadata() (listed but not found live)")
+diag_summary(collinge_meta, "collinge_meta", study_col = "cohort")
+message("[DIAG] collinge_meta pathology: ", paste(names(table(collinge_meta$pathology)), table(collinge_meta$pathology),
+                                                  sep = "=", collapse = ", "))
+collinge_study <- collinge_samples %>%
+    filter(sample_id %in% collinge_meta$sample_id) %>%
+    transmute(sample_id, study = "Collinge", study_id, reference_PMID = pmids$Collinge_HGBL)
+
+
 # ============================================================================
 # Phase 2: assemble sample_data$meta and sample_data$sample_study once, now
 # that every cohort's metadata (including Arthur and Hilton, previously
@@ -766,7 +949,10 @@ sample_data$meta <- bind_rows(
     sample_data$meta,
     all_capture_meta,
     arthur_meta,
-    trios_meta
+    trios_meta,
+    mcl_meta,
+    published_meta,
+    collinge_meta
 )
 
 diag_summary(sample_data$meta, "sample_data$meta (all cohorts bound, pre metadata-fixing)", study_col = "cohort")
@@ -797,6 +983,35 @@ fix <- left_join(
 )
 
 message(sprintf("[DIAG] fix (post live get_gambl_metadata() join): %d rows (was %d rows pre-join -- any increase means the join fanned out)", nrow(fix), length(pre_join_ids)))
+
+# Per-sample SLMS-3 mutation burden from the GAMBLR.results collate cache (the mutation_burden table of
+# collate_results_db(), computed at the GSC and synced to project_base; set GAMBLR_COLLATED_DB to use another
+# copy). Read-only: collate_results_db() itself would compute missing rows from the local MAFs, which can be out of
+# date. burden_kit is the capture kit whose unpadded targets were the territory (NA for genomes and for exomes of
+# unknown kit, which use the protein-coding CDS); the cache's source description carries GSC paths, so it isn't
+# published. burden values of unmatched samples include germline variants (see pairing_status).
+collated_db_path <- Sys.getenv("GAMBLR_COLLATED_DB",
+    unset = paste0(GAMBLR.helpers::check_config_and_value("project_base"),
+                   GAMBLR.helpers::check_config_and_value("results_merged$collated_db")))
+if (!file.exists(collated_db_path)) {
+    stop("Collate cache not found at ", collated_db_path, ". Sync it from the GSC (sync_gambl_results.py, group ",
+         "collated_db) or set GAMBLR_COLLATED_DB.", call. = FALSE)
+}
+collated_con <- DBI::dbConnect(RSQLite::SQLite(), collated_db_path, flags = RSQLite::SQLITE_RO)
+mutation_burden <- DBI::dbReadTable(collated_con, "mutation_burden") %>%
+    transmute(sample_id, seq_type, n_ssm, burden_per_mb, burden_snv_per_mb, burden_indel_per_mb,
+              burden_territory, burden_mb,
+              burden_kit = ifelse(burden_territory %in% "capture_targets",
+                                  sub(" unpadded targets.*$", "", burden_territory_source), NA_character_))
+DBI::dbDisconnect(collated_con)
+fix <- left_join(fix, mutation_burden, by = c("sample_id", "seq_type"))
+fix <- left_join(fix, bl_sites, by = "sample_id")
+message("[DIAG] site_country (BL_Thomas, from Table S1): ",
+        paste(names(table(fix$site_country)), table(fix$site_country), sep = "=", collapse = ", "))
+message(sprintf("[DIAG] mutation burden from %s: %d of %d samples have a value (genome %d, capture %d)",
+                collated_db_path, sum(!is.na(fix$burden_per_mb)), nrow(fix),
+                sum(!is.na(fix$burden_per_mb) & fix$seq_type == "genome"),
+                sum(!is.na(fix$burden_per_mb) & fix$seq_type == "capture")))
 diag_summary(fix, "fix (post live get_gambl_metadata() join)", study_col = "study")
 
 # sample_meta ends up in the PUBLICLY-DISTRIBUTED gambl_mutations.db (a
@@ -824,28 +1039,58 @@ fix <- fix %>% filter(!is.na(study))
 diag_missing(pre_join_ids, fix$sample_id, "fix: post-join !is.na(study) filter (sample_ids dropped here)")
 diag_summary(fix, "fix (post filter !is.na(study))", study_col = "study")
 
-fix <- distinct(fix)
+fix <- standardize_coo(fix) %>% distinct()
+message("[DIAG] COO_consensus values in sample_meta: ",
+        paste(names(table(fix$COO_consensus, useNA = "ifany")),
+              table(fix$COO_consensus, useNA = "ifany"), sep = "=", collapse = ", "))
 
 diag_summary(fix, "fix (post distinct -- this becomes sample_data$meta)", study_col = "study")
 
 sample_data$meta <- fix
 ### end metadata fixing
 
+# patient_outcomes: one row per public patient with outcomes (OS/PFS/..., IPI, treatment class), from
+# GAMBLR.results::get_gambl_outcomes(). The columns are whitelisted in data-raw/public_outcome_columns.txt, which
+# must mention every column get_gambl_outcomes() returns (the build stops otherwise). sex isn't repeated here:
+# sample_meta's sex already comes from the same patient-level table.
+source("data-raw/patient_outcomes.R")
+sample_data$patient_outcomes <- assemble_patient_outcomes(GAMBLR.results::get_gambl_outcomes(), sample_data$meta)
+message(sprintf("[DIAG] patient_outcomes: %d patients (of %d in sample_meta), %d with OS",
+                nrow(sample_data$patient_outcomes), dplyr::n_distinct(sample_data$meta$patient_id),
+                sum(!is.na(sample_data$patient_outcomes$OS_YEARS))))
+
 # sample_study: a many-to-many bridge table (one row per (sample_id, study)
 # pair, not one row per sample), replacing the old inline `Study =` tagging
 # on mutation rows. A sample belonging to N studies is simply N rows here --
 # no schema change needed as multi-study overlap becomes more common.
+# Every DLBCL_Marra genome was in Morin et al. 2016 (first author's confirmation, 2026-11-28). Morin 2011 used a subset
+# that isn't recorded anywhere we can read (not in phs000235's public run metadata), so it has no rows.
+morin2016_study <- sample_data$meta %>%
+    filter(cohort == "DLBCL_Marra") %>%
+    distinct(sample_id) %>%
+    transmute(sample_id, study = "Morin_2016", study_id = sample_id, reference_PMID = pmids$Morin_2016)
+stopifnot(nrow(morin2016_study) > 0)
+
 sample_data$sample_study <- bind_rows(
+    morin2016_study,
+    mcl_study,
+    published_study,
+    collinge_study,
     thomas_bl_study,
+    grande_study,
     thomas_dlbcl_study,
     dreval_study,
+    dreval_prior_study,
     reddy_study,
     schmitz_study,
     chapuy_study,
     golub_study,
     arthur_study,
     hilton_study
-) %>% distinct()
+) %>%
+    # one row per (sample, study): the same membership from two sources (e.g. a study's own table and another
+    # paper's reference column) differs only in study_id, so keep the first, from the study-specific frames above
+    distinct(sample_id, study, .keep_all = TRUE)
 
 diag_summary(sample_data$sample_study, "sample_data$sample_study", study_col = "study")
 
@@ -920,16 +1165,38 @@ annotated_sv_keep_grch37 <- left_join(
 sample_data$grch37$bedpe <- annotated_sv_keep_grch37
 sample_data$hg38$bedpe <- annotated_sv_keep
 
-sample_data$grch37$seg <- bind_rows(
-    fl_data$cnv_to_bundle,
-    cell_lines_data$grch37$cnv_to_bundle
-)
-
-sample_data$hg38$seg <- bind_rows(
-    bl_data$cnv_to_bundle,
-    dlbcl_data$cnv_to_bundle,
-    cell_lines_data$hg38$cnv_to_bundle
-)
+# --- copy number: GAMBL's segments for every bundled genome and capture sample -------------------------------
+# One segmentation per sample from GAMBLR.results, chosen by its "preference" rule: purity-corrected pipelines first
+# (capture: purecn, gatk_cnv, cnvkit; genomes: battenberg, sequenza, controlfreec), skipping a pipeline that fails the
+# QC gates (no genome-wide baseline, contradictory deep loss, over-segmented). Relative-CN segments (gatk_cnv, cnvkit)
+# are calibrated to absolute CN against the sample's purecn or battenberg segmentation where one passes QC
+# (cn_type "absolute"; otherwise they stay "relative"). The grch37 choice is reused for hg38, so a sample has the same
+# pipeline in both builds. Overlapping segments (present in some merges) are resolved. cn_pipeline records each
+# sample's pipeline. This replaces the segments formerly read from the BL/FL/DLBCL papers' supplementary tables.
+# dlbcl_reddy (a targeted panel) is left out: panel copy number isn't usable genome-wide
+cn_meta <- get_gambl_metadata() %>%
+    filter(sample_id %in% sample_data$meta$sample_id, seq_type %in% c("genome", "capture"),
+           cohort != "dlbcl_reddy")
+seg_cols <- c("ID", "chrom", "start", "end", "LOH_flag", "log.ratio", "CN", "seg_seq_type", "cn_pipeline", "cn_type")
+pull_cn_segments <- function(projection, source_rule) {
+    segs <- GAMBLR.results::get_cn_segments(these_samples_metadata = cn_meta, projection = projection,
+                                            source_rule = source_rule, calibrate = TRUE)
+    selection <- attr(segs, "selection")
+    segs <- GAMBLR.utils::resolve_segment_overlaps(as.data.frame(segs))
+    segs$cn_pipeline <- segs$pipeline
+    if (!"cn_type" %in% names(segs)) segs$cn_type <- NA_character_
+    list(seg = as.data.frame(segs)[, seg_cols], selection = selection)
+}
+cn_grch37 <- time_it("CN grch37 (preference, calibrated)", pull_cn_segments("grch37", "preference"))
+cn_hg38 <- time_it("CN hg38 (grch37 selection, calibrated)", pull_cn_segments("hg38", cn_grch37$selection))
+sample_data$grch37$seg <- cn_grch37$seg
+sample_data$hg38$seg <- cn_hg38$seg
+cn_summary <- unique(cn_grch37$seg[, c("ID", "seg_seq_type", "cn_pipeline", "cn_type")])
+message(sprintf("[DIAG] CN segments for %d of %d genome/capture samples (grch37) and %d (hg38); by pipeline: %s; cn_type: %s",
+                length(unique(cn_grch37$seg$ID)), nrow(distinct(cn_meta, sample_id)), length(unique(cn_hg38$seg$ID)),
+                paste(names(table(cn_summary$cn_pipeline)), table(cn_summary$cn_pipeline), collapse = ", "),
+                paste(names(table(cn_summary$cn_type, useNA = "ifany")), table(cn_summary$cn_type, useNA = "ifany"),
+                      collapse = ", ")))
 
 
 # ============================================================================
@@ -992,7 +1259,17 @@ these_samples_dlbcl <- sample_data$meta %>%
 message(sprintf("[DIAG] these_samples (BL_Thomas): %d ids", length(these_samples)))
 message(sprintf("[DIAG] these_samples_dlbcl (DLBCL_Thomas + DLBCL_cell_lines): %d ids", length(these_samples_dlbcl)))
 
-coding_maf <- read_tsv("/projects/adult_blgsp/results_manuscript/BL.hg38.CDS.maf") %>% # get from flat maf file to show SSM in hg38 coordinates similar to the original manuscript
+# Thomas BL manuscript's hg38 coding MAF: source of RefSeq/Protein_position for the BL publication calls (the
+# proteinpainter-compatibility join below; the calls themselves come from the manuscript xlsx). On the GSC it's at the
+# default path; elsewhere, copy it locally and point GAMBLR_BL_HG38_MAF at the copy.
+bl_hg38_maf_path <- Sys.getenv("GAMBLR_BL_HG38_MAF",
+                               unset = "/projects/adult_blgsp/results_manuscript/BL.hg38.CDS.maf")
+if (!file.exists(bl_hg38_maf_path)) {
+    stop("BL.hg38.CDS.maf not found at ", bl_hg38_maf_path, ". Copy it from ",
+         "/projects/adult_blgsp/results_manuscript/BL.hg38.CDS.maf on the GSC and set the ",
+         "GAMBLR_BL_HG38_MAF environment variable to the local copy.")
+}
+coding_maf <- read_tsv(bl_hg38_maf_path) %>% # get from flat maf file to show SSM in hg38 coordinates similar to the original manuscript
     filter(Tumor_Sample_Barcode %in% these_samples & # drop BL58 cell line
            ! str_detect(Tumor_Sample_Barcode, "^SP|^06")) %>% # drop ICGC and 1 LLMPP case
     select(
@@ -1037,12 +1314,24 @@ this_study_samples <- sample_data$meta %>%
 
 message(sprintf("[DIAG] this_study_samples (FL_Dreval + DLBCL_cell_lines): %d ids", length(this_study_samples)))
 
-# FLs in grch37
-coding_maf <- time_it("coding_maf get_ssm_by_samples", {
-    get_ssm_by_samples(
+# FLs in grch37. Only the SLMS-3 rows at the positions of Dreval's published calls can match the join below, so
+# those positions (+/- 1 bp) are the regions: get_ssm_by_regions() pulls just them from the indexed merged MAFs
+# with tabix, instead of get_ssm_by_samples() reading every sample's whole MAF (which, off the GSC, means fetching
+# each one over ssh). Same defaults (augmented, min_read_support, blacklist) as get_ssm_by_samples().
+fl_positions_bed <- fl_data$ssm_to_bundle %>%
+    transmute(chrom = sub("^chr", "", as.character(Chromosome)),
+              start = as.numeric(Start_Position) - 1,
+              end = as.numeric(End_Position) + 1) %>%
+    distinct() %>%
+    arrange(chrom, start) %>%
+    create_bed_data(genome_build = "grch37")
+coding_maf <- time_it("coding_maf get_ssm_by_regions", {
+    get_ssm_by_regions(
+        regions_bed = fl_positions_bed,
         these_samples_metadata =  get_gambl_metadata() %>%
                 filter(sample_id %in% this_study_samples),
-        basic_columns = FALSE) %>%
+        basic_columns = FALSE,
+        projection = "grch37") %>%
         select(
             all_of(selected_columns)
         )
@@ -1192,8 +1481,29 @@ ashm_pull_meta <- get_gambl_metadata() %>%
 diag_missing(sample_data$meta$sample_id, ashm_pull_meta$sample_id, "ashm_pull_meta live-metadata refetch (sample_ids dropped because live get_gambl_metadata() doesn't have them)")
 diag_summary_maf(ashm_pull_meta %>% select(-any_of("Tumor_Sample_Barcode")) %>% rename(Tumor_Sample_Barcode = sample_id), "ashm_pull_meta (what Phase 5 actually pulls for)")
 
+# aSHM regions: the curated LLMPP catalogue in this package's reference database (inst/extdata/gambl_reference.db,
+# built by data-raw/build_reference_db.R -- rebuild that first after editing the LLMPP files). It's the table
+# GAMBLR.chat and Lymphopedia report on, so the bundle has every mutation in every region they show. (The older
+# grch37_ashm_regions / hg38_ashm_regions objects lacked 8 curated regions, e.g. PVT1's, and had FCRL3's TSS on chr2.)
+curated_ashm <- local({
+    con <- DBI::dbConnect(RSQLite::SQLite(), "inst/extdata/gambl_reference.db", flags = RSQLite::SQLITE_RO)
+    on.exit(DBI::dbDisconnect(con))
+    DBI::dbGetQuery(con, 'SELECT gene, region, chrom, start, "end", regulatory_comment, build FROM ashm_regions')
+})
+# in the shape of the old objects (chr_name, <build>_start, <build>_end, gene, region, regulatory_comment)
+curated_ashm_regions <- function(build) {
+    x <- curated_ashm[curated_ashm$build == build, ]
+    stopifnot(nrow(x) > 0, !anyNA(x$chrom), !anyNA(x$start), !anyNA(x$end))
+    prefix <- if (build == "grch37") "hg19" else "hg38"
+    setNames(data.frame(x$chrom, x$start, x$end, x$gene, x$region, x$regulatory_comment),
+             c("chr_name", paste0(prefix, "_start"), paste0(prefix, "_end"), "gene", "region", "regulatory_comment"))
+}
+message("[DIAG] curated aSHM regions: ", nrow(curated_ashm_regions("grch37")), " grch37, ",
+        nrow(curated_ashm_regions("hg38")), " hg38")
+
 regions_bed_grch37 <- create_bed_data(
-    grch37_ashm_regions,
+    curated_ashm_regions("grch37"),
+    genome_build = "grch37",
     fix_names = "concat",
     concat_cols = c("gene", "region"), sep = "-"
 )
@@ -1213,7 +1523,8 @@ grch37_ashm <- grch37_ashm %>%
     mutate(Pipeline = "SLMS-3")
 
 regions_bed_hg38 <- create_bed_data(
-    hg38_ashm_regions,
+    curated_ashm_regions("hg38"),
+    genome_build = "hg38",
     fix_names = "concat",
     concat_cols = c("gene", "region"), sep = "-"
 )
@@ -1240,6 +1551,23 @@ diag_summary_maf(hg38_ashm, "hg38_ashm (final, pre-merge into maf)")
 
 print("done extracting aSHM mutations from GAMBLR.results")
 
+# Where the bundle has every mutation of each genome: the curated aSHM regions and the padded lymphoma-gene windows
+# pulled above. Written to gambl_mutations.db as genome_coverage, so tools can tell "no mutation" from "no data"
+# (outside these, only coding calls and publication MAFs are present). Exomes are covered only where their capture
+# kits reach, which isn't recorded here.
+coverage_rows <- function(bed, build, source) {
+    bed <- as.data.frame(bed)
+    data.frame(genome_build = build, chrom = sub("^chr", "", as.character(bed[[1]])), start = as.integer(bed[[2]]),
+               end = as.integer(bed[[3]]), source = source, name = as.character(bed[[4]]))
+}
+sample_data$genome_coverage <- bind_rows(
+    coverage_rows(regions_bed_grch37, "grch37", "aSHM region"),
+    coverage_rows(regions_bed_hg38, "hg38", "aSHM region"),
+    coverage_rows(lymphoma_genes_bed_grch37, "grch37", paste0("lymphoma gene +/- ", GENE_PAD_BP, " bp")),
+    coverage_rows(lymphoma_genes_bed_hg38, "hg38", paste0("lymphoma gene +/- ", GENE_PAD_BP, " bp"))
+)
+stopifnot(!anyNA(sample_data$genome_coverage$start), !anyNA(sample_data$genome_coverage$end))
+
 
 # ============================================================================
 # Phase 6: final maf assembly -- Publication rows + the consolidated SLMS-3
@@ -1264,6 +1592,32 @@ sample_data$hg38$maf <- bind_rows(
     hg38_ashm
 )
 
+# grch37 rows of hg38_annotated_genes: the gene's SLMS-3 rows are replaced by its hg38 SLMS-3 rows lifted to grch37
+# (GAMBLR.utils::liftover), keeping hg38's annotation; published rows (Pipeline "Publication") are left as published.
+# Only samples with grch37 rows get lifted rows, and a row is kept only if it lifts to one interval of the same width.
+lift_hg38_annotation <- function(grch37_maf, hg38_maf, genes) {
+    for (g in genes) {
+        symbols <- GAMBLR.utils::expand_gene_aliases(g)
+        drop37 <- grch37_maf$Pipeline == "SLMS-3" & grch37_maf$Hugo_Symbol %in% symbols
+        from38 <- hg38_maf %>%
+            filter(Pipeline == "SLMS-3", Hugo_Symbol %in% symbols,
+                   Tumor_Sample_Barcode %in% grch37_maf$Tumor_Sample_Barcode) %>%
+            distinct() %>%
+            mutate(.row = row_number(), .width = End_Position - Start_Position)
+        lifted <- suppressMessages(GAMBLR.utils::liftover(from38, mode = "maf", target_build = "grch37")) %>%
+            mutate(Chromosome = sub("^chr", "", as.character(Chromosome)), Strand = as.character(Strand),
+                   Start_Position = as.integer(Start_Position), End_Position = as.integer(End_Position))
+        one_piece <- lifted$.row %in% names(which(table(lifted$.row) == 1)) &
+            (lifted$End_Position - lifted$Start_Position) == lifted$.width
+        lifted <- lifted[one_piece, , drop = FALSE] %>% select(-.row, -.width)
+        message(sprintf("[hg38 annotation] %s: %d grch37 SLMS-3 rows (%d coding) replaced by %d of %d hg38 rows lifted (%d coding)",
+                        g, sum(drop37), sum(drop37 & grch37_maf$Variant_Classification %in% coding_classes),
+                        nrow(lifted), nrow(from38), sum(lifted$Variant_Classification %in% coding_classes)))
+        grch37_maf <- bind_rows(grch37_maf[!drop37, , drop = FALSE], lifted)
+    }
+    grch37_maf
+}
+
 # The other money diagnostic: per-study coding-classified counts, mirroring
 # what get_all_coding_ssm() showed missing on the GSC -- printed at build
 # time now instead of only being discoverable in a separate later session.
@@ -1271,6 +1625,8 @@ coding_classes <- c("Missense_Mutation", "Nonsense_Mutation", "Frame_Shift_Del",
                      "Frame_Shift_Ins", "In_Frame_Del", "In_Frame_Ins",
                      "Splice_Site", "Splice_Region", "Nonstop_Mutation",
                      "Translation_Start_Site")
+sample_data$grch37$maf <- lift_hg38_annotation(sample_data$grch37$maf, sample_data$hg38$maf, hg38_annotated_genes)
+sample_data$build_notes <- c(hg38_annotated_genes = paste(hg38_annotated_genes, collapse = ","))
 diag_summary_maf(sample_data$grch37$maf, "sample_data$grch37$maf (final, all Variant_Classifications)")
 diag_summary_maf(sample_data$grch37$maf %>% filter(Variant_Classification %in% coding_classes), "sample_data$grch37$maf (final, coding-classified only)")
 diag_summary_maf(sample_data$hg38$maf, "sample_data$hg38$maf (final, all Variant_Classifications)")
@@ -1297,15 +1653,9 @@ write_mutations_db(
     source_desc = paste0("assemble_bundled_data.R @ ", format(Sys.Date()))
 )
 
-# During the transition you may still want the legacy monolithic object
-# (e.g. until other GAMBLR packages are audited off sample_data). Flip to TRUE
-# to also write data/sample_data.rda.
-WRITE_LEGACY_SAMPLE_DATA <- FALSE
-if (WRITE_LEGACY_SAMPLE_DATA) {
-    usethis::use_data(sample_data, overwrite = TRUE, compress = "xz")
-}
 
 library(data.tree)
 
-tree <- FromListSimple(sample_data)
+# genome_coverage is left out: data.tree reads its "name" column as the node name and stops
+tree <- FromListSimple(sample_data[setdiff(names(sample_data), c("genome_coverage", "build_notes"))])
 tree
