@@ -48,7 +48,7 @@ get_citations <- function(citekeys = NULL) {
 #' @details Reads the `gene_entity` and `citations` tables of
 #' [gambl_reference_db()], the same curated lists [get_genes()] returns.
 #' `mutation_effect` is LOF (loss of function), GOF (gain of function) or NEO
-#' (neomorphic), where curated. MCL, MZL and PMBL list a supporting study
+#' (neomorphic), where curated. MCL, MZL and PMBCL list a supporting study
 #' (citekey) but no PMID; their PMIDs come from the citations table.
 #'
 #' @param genes Optional gene symbols. Default: every curated gene.

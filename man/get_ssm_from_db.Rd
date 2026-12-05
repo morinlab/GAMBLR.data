@@ -14,6 +14,7 @@ get_ssm_from_db(
   this_study = NULL,
   regions = NULL,
   seq_type = NULL,
+  these_genes = NULL,
   con = NULL
 )
 }
@@ -62,6 +63,11 @@ Default \code{NULL} (no filter, matching prior behaviour). Rows predating
 per-row seq_type provenance) have \code{NA} here and are excluded whenever
 this filter is set, same as any other \code{NA} under a \code{\%in\%} filter. Silently
 ignored against a \code{gambl_mutations.db} built before this column existed.}
+
+\item{these_genes}{Optional gene symbols (\code{Hugo_Symbol} as in the MAF): only
+their mutations are returned, filtered in the query, so a caller that needs
+one gene doesn't collect the whole cohort's mutations. Matched exactly (no
+aliases). Default NULL: all genes.}
 
 \item{con}{Optional DBI connection (defaults to \code{\link[=gambl_mutations_db]{gambl_mutations_db()}}).}
 }

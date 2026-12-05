@@ -65,8 +65,9 @@ ashm_genes <- local({
 })
 
 # ---- per-gene results ------------------------------------------------------------------------------------------------
-# entity: the reference database's entity name where the pathology has one (PMBCL is PMBL there)
-entity_of <- c(PMBCL = "PMBL")
+# entity: the reference database's entity name where it differs from GAMBL's pathology code (none since the curated
+# lists renamed PMBL to PMBCL, 2026-12-05; kept for any future difference)
+entity_of <- character(0)
 files <- list.files(dndscv_dir, pattern = "\\.dndscv\\.tsv$", full.names = TRUE)
 genes <- bind_rows(lapply(files, function(f) {
   read_tsv(f, col_types = cols(gene = "c", gene_name = "c", flag = "c", .default = "?")) |>

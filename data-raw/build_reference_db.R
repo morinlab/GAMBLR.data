@@ -55,7 +55,7 @@ entity_files <- c(
   DLBCL = "dlbcl_genes.tsv",
   BL    = "bl_genes.tsv",
   FL    = "fl_genes.tsv",
-  PMBL  = "pmbl_genes.tsv",
+  PMBCL = "pmbl_genes.tsv",   # entity named as GAMBL's pathology code (the file keeps its old name)
   MCL   = "mcl_genes.tsv",
   MZL   = "mzl_genes.tsv"
 )
@@ -148,7 +148,7 @@ if (any(clash)) {
        paste(sprintf("%s (%s): %s vs %s", gene_entity$gene[clash], gene_entity$entity[clash],
                      gene_entity$pmid[clash], cited_pmid[clash]), collapse = "; "))
 }
-# lists that give only a citekey (MCL, MZL, PMBL) get the PMID from the citation
+# lists that give only a citekey (MCL, MZL, PMBCL) get the PMID from the citation
 n_filled <- sum(is.na(gene_entity$pmid) & !is.na(cited_pmid))
 gene_entity$pmid <- dplyr::coalesce(gene_entity$pmid, cited_pmid)
 
@@ -252,7 +252,7 @@ stopifnot(!anyNA(sv_drivers$gene), !anyNA(sv_drivers$entity), !anyNA(sv_drivers$
 
 # --- dN/dS: GAMBL's dNdScv results (hg38 run), collected by data-raw/dndscv_results.R into inst/extdata ----------------
 # dndscv: one row per gene model x pathology (gene = current symbol, gene_name = dNdScv's model name; entity = this
-# database's entity name, e.g. PMBL for the PMBCL run). dndscv_runs: per-pathology cohort counts and run provenance.
+# database's entity name, the same as the pathology code). dndscv_runs: per-pathology cohort counts and run provenance.
 dndscv <- read_tsv(file.path("inst", "extdata", "dndscv_hg38.tsv.gz"), col_types = cols(flag = "c", .default = "?"))
 dndscv_runs <- read_tsv(file.path("inst", "extdata", "dndscv_hg38_runs.tsv"), col_types = cols(.default = "c"))
 stopifnot(!anyDuplicated(dndscv[, c("pathology", "gene_name")]), setequal(dndscv$pathology, dndscv_runs$pathology))
@@ -262,6 +262,87 @@ dndscv_sig <- dndscv |>
   filter(pmin(qglobal_cv, qmis_cv, qtrunc_cv, qallsubs_cv, qind_cv, na.rm = TRUE) < 0.1) |>
   pull(gene)
 dndscv <- filter(dndscv, gene %in% c(gene_entity$gene, featured_genes$gene, ashm_regions$gene, dndscv_sig))
+
+# --- hit rules: what counts as a hit for each gene in each entity (pathway figures, GAMBLR.utils) --------------------
+# Derived here from the curated tables, never curated by hand, so they follow every curation change. One rule set per
+# tier cut-off (max_tier 1, the default, and 2; tier 3 is never counted). Rule terms (space-separated, any one is a hit):
+#   MUT          any non-silent coding mutation           MUT=TRUNC    truncating mutation
+#   MUT=HOTSPOT  a mutation in a hotspot or curated region, resolved when applied (curated set, or the called set too)
+#   AMP / GAIN / HOMDEL / LOSS   copy number at a curated CN driver's level   SV=<partners>   a curated driver SV
+# rule_all counts any mutation; rule_conservative counts mutations matching the gene's role: lof -> truncating +
+# hotspots, gof (incl. NEO) -> hotspots, unknown -> none. CN and SV terms are the same in both and come only from
+# cn_drivers / sv_drivers for that gene and entity. A gene above max_tier in an entity with a curated list isn't counted
+# there; entity "*" is the default for pathologies with no curated list (mutations only).
+# Role evidence, strongest first, each from this entity, else the gene's other entities when they agree:
+#   curated  mutation_effect (experimental evidence)        cn  direction of a curated CN driver (gain gof, loss lof)
+#   sv       driver SV with an IG partner (activation: gof; non-IG partners give no direction)
+#   dnds     GAMBL dNdScv pattern, q < 0.1: truncating or indel selected lof, missense only gof (aSHM and blacklisted
+#            genes left out). Inferred, so used only on request: role_inferred / rule_conservative_inferred.
+derive_hit_rules <- function(gene_entity, cn_drivers, sv_drivers, dndscv, max_tier) {
+  ge <- as.data.frame(gene_entity[!is.na(gene_entity$tier) & gene_entity$tier <= max_tier, ])
+  cn <- as.data.frame(cn_drivers[!is.na(cn_drivers$gene), ])
+  sv <- as.data.frame(sv_drivers)
+  role_of <- function(eff) ifelse(eff %in% "LOF", "lof", ifelse(eff %in% c("GOF", "NEO"), "gof", NA_character_))
+  sig <- function(q) !is.na(q) & q < 0.1
+  dn <- as.data.frame(dndscv)
+  dn$role <- ifelse(sig(dn$qtrunc_cv) | sig(dn$qind_cv), "lof", ifelse(sig(dn$qmis_cv), "gof", NA_character_))
+  cur <- data.frame(gene = ge$gene, entity = ge$entity, role = role_of(ge$mutation_effect))
+  sources <- list(
+    curated = cur[!is.na(cur$role), ],
+    cn = unique(data.frame(gene = cn$gene, entity = cn$entity, role = ifelse(cn$direction == "gain", "gof", "lof"))),
+    sv = unique(data.frame(gene = sv$gene, entity = sv$entity, role = "gof")[grepl("\\bIG[HKL]\\b", sv$partners), ]),
+    dnds = dn[!is.na(dn$role) & !as.logical(dn$ashm) %in% TRUE & !as.logical(dn$blacklisted) %in% TRUE,
+              c("gene", "entity", "role")])
+  pick <- function(ev, g, e) {
+    own <- unique(ev$role[ev$gene %in% g & ev$entity %in% e])
+    if (length(own)) return(c(if (length(own) == 1) own else "conflict", "own"))
+    oth <- unique(ev$role[ev$gene %in% g & !ev$entity %in% e])
+    if (length(oth)) c(if (length(oth) == 1) oth else "conflict", "other") else c(NA_character_, NA_character_)
+  }
+  resolve <- function(got, use) {
+    for (k in use) if (!is.na(got[[k]][1]) && got[[k]][1] != "conflict")
+      return(c(got[[k]][1], paste0(k, if (got[[k]][2] == "other") "_other" else "")))
+    c("unknown", if (any(vapply(got[use], `[`, "", 1) %in% "conflict")) "conflict" else "none")
+  }
+  cn_term <- c(amplification = "AMP", gain = "GAIN", deep_loss = "HOMDEL", loss = "LOSS")
+  keys <- unique(rbind(ge[, c("gene", "entity")], cn[, c("gene", "entity")], sv[, c("gene", "entity")]))
+  keys <- rbind(keys, data.frame(gene = unique(ge$gene), entity = "*"))   # defaults: genes within max_tier somewhere
+  rows <- lapply(seq_len(nrow(keys)), function(i) {
+    g <- keys$gene[i]; e <- keys$entity[i]
+    own <- ge[ge$gene %in% g & ge$entity %in% e, ]
+    got <- lapply(sources, pick, g = g, e = if (e == "*") "" else e)
+    evidence <- unlist(lapply(names(got), function(k) if (!is.na(got[[k]][1]))
+      paste0(k, ":", got[[k]][1], if (got[[k]][2] == "other") "(other entities)" else "")))
+    r <- resolve(got, c("curated", "cn", "sv"))
+    ri <- resolve(got, names(sources))
+    counts_mut <- nrow(own) > 0 || e == "*"
+    mut_rule <- function(role) if (!counts_mut) character(0) else
+      switch(role, lof = c("MUT=TRUNC", "MUT=HOTSPOT"), gof = "MUT=HOTSPOT", unknown = character(0))
+    c_rows <- cn[cn$gene %in% g & cn$entity %in% e, ]
+    s_rows <- sv[sv$gene %in% g & sv$entity %in% e, ]
+    cnsv <- c(unname(unique(cn_term[c_rows$cn_level])),
+              if (nrow(s_rows)) paste0("SV=", paste(unique(unlist(strsplit(s_rows$partners, ";"))), collapse = ",")))
+    roles <- unique(na.omit(vapply(got, `[`, "", 1)))
+    data.frame(max_tier = as.integer(max_tier), gene = g, entity = e,
+               tier = if (nrow(own)) as.integer(own$tier[1]) else NA_integer_,
+               role = r[1], role_source = r[2], role_evidence = paste(evidence, collapse = "; "),
+               evidence_disagrees = length(setdiff(roles, "conflict")) > 1,
+               rule_all = paste(c(if (counts_mut) "MUT", cnsv), collapse = " "),
+               rule_conservative = paste(c(mut_rule(r[1]), cnsv), collapse = " "),
+               role_inferred = if (r[1] == "unknown" && startsWith(ri[2], "dnds")) ri[1] else NA_character_,
+               rule_conservative_inferred = paste(c(mut_rule(ri[1]), cnsv), collapse = " "),
+               source_version = llmpp_version, stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  out[order(out$gene, out$entity == "*", out$entity), ]
+}
+hit_rules <- rbind(derive_hit_rules(gene_entity, cn_drivers, sv_drivers, dndscv, 1),
+                   derive_hit_rules(gene_entity, cn_drivers, sv_drivers, dndscv, 2))
+rownames(hit_rules) <- NULL
+stopifnot(!anyDuplicated(hit_rules[, c("max_tier", "gene", "entity")]))
+disagree <- hit_rules[hit_rules$max_tier == 1 & hit_rules$evidence_disagrees & hit_rules$entity != "*", ]
+if (nrow(disagree)) message("hit_rules: ", nrow(disagree), " tier-1 gene x entity rows whose role evidence disagrees ",
+                            "(strongest source used): ", paste(unique(disagree$gene), collapse = ", "))
 
 # --- gene biotypes: which curated genes have no protein-coding sequence (lncRNAs, miRNAs) ---------------------------
 # from Ensembl, fetched once into data-raw/gene_biotypes.tsv so the build needs no network; tools count "any mutation in
@@ -290,6 +371,7 @@ dbWriteTable(con, "cn_drivers", as.data.frame(cn_drivers), overwrite = TRUE)
 dbWriteTable(con, "sv_drivers", as.data.frame(sv_drivers), overwrite = TRUE)
 dbWriteTable(con, "dndscv", as.data.frame(dndscv), overwrite = TRUE)
 dbWriteTable(con, "dndscv_runs", as.data.frame(dndscv_runs), overwrite = TRUE)
+dbWriteTable(con, "hit_rules", hit_rules, overwrite = TRUE)
 dbWriteTable(con, "build_info", data.frame(
   key   = c("source", "source_version", "built_at", "builder"),
   value = c("LLMPP resources/curated", llmpp_version,
@@ -304,11 +386,13 @@ dbExecute(con, "CREATE INDEX idx_ashm_gene ON ashm_regions(gene)")
 dbExecute(con, "CREATE INDEX idx_cn_gene ON cn_drivers(gene)")
 dbExecute(con, "CREATE INDEX idx_sv_gene ON sv_drivers(gene)")
 dbExecute(con, "CREATE INDEX idx_dndscv_gene ON dndscv(gene)")
+dbExecute(con, "CREATE INDEX idx_hit_rules_gene ON hit_rules(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_cite_key ON citations(citekey)")
 dbExecute(con, "CREATE INDEX idx_classifier_gene ON classifier_genes(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_biotype_gene ON gene_biotypes(gene)")
 
-cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  version     : %s\n",
+cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  hit_rules   : %d rows (max_tier 1: %d)\n  version     : %s\n",
             out_db, nrow(gene_entity), dplyr::n_distinct(gene_entity$gene),
             dplyr::n_distinct(gene_entity$entity), n_filled, nrow(citations),
-            nrow(ashm_regions), nrow(classifier_genes), dplyr::n_distinct(classifier_genes$gene), llmpp_version))
+            nrow(ashm_regions), nrow(classifier_genes), dplyr::n_distinct(classifier_genes$gene),
+            nrow(hit_rules), sum(hit_rules$max_tier == 1), llmpp_version))

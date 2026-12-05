@@ -39,7 +39,7 @@ references.
 Reads the \code{gene_entity} and \code{citations} tables of
 \code{\link[=gambl_reference_db]{gambl_reference_db()}}, the same curated lists \code{\link[=get_genes]{get_genes()}} returns.
 \code{mutation_effect} is LOF (loss of function), GOF (gain of function) or NEO
-(neomorphic), where curated. MCL, MZL and PMBL list a supporting study
+(neomorphic), where curated. MCL, MZL and PMBCL list a supporting study
 (citekey) but no PMID; their PMIDs come from the citations table.
 }
 \examples{
