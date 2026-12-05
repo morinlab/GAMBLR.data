@@ -84,15 +84,16 @@ pmids <- list(
     "Lopez_BL" = 30926794,
     "Collinge_HGBL" = 40674706,
     "Mottok_PMBCL" = 31292115,
-    "Schleussner_PMBCL" = 37935654
+    "Schleussner_PMBCL" = 37935654,
+    "Chapuy_PMBL" = 31697821
 )
 
 # NCI_DLBCL_Golub mixes exomes from three studies, one per pathology: DLBCL (Lohr 2012), cHL (Wienand 2019) and PMBCL
-# (Chapuy 2019 -- PMID to fill in once the paper is in morinlab.bib; NA until then)
+# (Chapuy 2019: its 37 PMBLs, 2 of them first sequenced for Lohr 2012, deposited in the same dbGaP study, phs000450)
 golub_studies <- data.frame(
     pathology = c("DLBCL", "cHL", "PMBCL"),
     study = c("Lohr", "Wienand", "Chapuy_PMBL"),
-    reference_PMID = c(pmids$Chapuy_other, pmids$Wienand_cHL, NA_real_)
+    reference_PMID = c(pmids$Chapuy_other, pmids$Wienand_cHL, pmids$Chapuy_PMBL)
 )
 
 maf_columns_to_keep <- c(
@@ -879,7 +880,7 @@ mcl_study <- mcl_studies %>%
 # deposit info; none shares patients with the other bundled cohorts. BL_panea (Panea 2019) is left out for now: tumour-only exomes with no EBV status.
 # PMBCL_Mottok: Mottok et al. 2019 (95 PMBCL exomes, 74 of them tumour-only; EGAS00001003746). PMBCL_Schleussner:
 # Schleussner et al. 2023 (14 PMBCL genomes with matched normals; EGAS00001006452). Added 2026-12-05 so PMBCL has
-# bundled patients while the NCI_DLBCL_Golub PMBCLs are under pathology review; neither shares patients with the bundle.
+# more PMBCL patients beside the NCI_DLBCL_Golub PMBCLs (Chapuy 2019); neither shares patients with the bundle.
 published_cohorts <- data.frame(
     cohort = c("FL_Ott", "BL_UK_Pediatric", "BL_ICGC", "PMBCL_Mottok", "PMBCL_Schleussner"),
     study = c("Kalmbach", "Zhou", "Lopez", "Mottok", "Schleussner"),

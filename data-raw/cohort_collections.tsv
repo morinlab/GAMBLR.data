@@ -14,7 +14,7 @@ FL_ICGC		ICGC MALY-DE
 FL_Kridel		BC Cancer	
 MALY_Other_ICGC		ICGC MALY-DE	
 NCI_DLBCL_Golub		Mayo/Broad	
-NCI_DLBCL_Golub	PMBCL	Mayo/Broad	pathology of these cases under review; left out for now (2026-11-28)
+NCI_DLBCL_Golub	PMBCL	DFCI/Broad	
 POG		BC Cancer	
 dlbcl_chapuy		Broad	
 dlbcl_reddy		Duke	left out of pooled GAMBL analyses (Reddy 2017: variant calls that fail reanalysis, and a panel that does not cover every gene)
