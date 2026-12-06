@@ -34,12 +34,13 @@ bundled inside the package (\code{inst/extdata/gambl_reference.db}).
    \code{ashm_regions} \tab one row per gene x aSHM region x genome build \tab \verb{gene, chrom, start, end, region, regulatory_comment, build, source_version} \cr
    \code{classifier_genes} \tab one row per classifier feature that names a gene (LymphGen, DLBClass; from GAMBLR.utils' classifier tables) \tab \verb{classifier, gene, feature, data_type} (ssm, cnv or sv), \code{subgroup} (the LymphGen subgroup; NA for DLBClass), \code{classifier_feature} \cr
    \code{hit_rules} \tab one row per tier cut-off (\code{max_tier} 1 or 2) x gene x entity (\code{"*"}: the default for entities without a curated list), derived from the tables above at build time \tab \verb{role, role_source, role_evidence, rule_all, rule_conservative, role_inferred, rule_conservative_inferred}; applied by GAMBLR.utils \code{apply_hit_rules()} \cr
+   \code{pathways} \tab one row per gene x pathway (LLMPP \code{pathways.tsv}): genes grouped into pathways and modules by function, for pathway figures \tab \verb{pathway, slug, module, position, gene, citekey, pmid, notes} \cr
    \code{build_info} \tab key/value \tab provenance: \code{source} (LLMPP resources/curated), \code{source_version}, \code{built_at}, \code{builder} \cr
 }
 
 
 \code{gene_entity$entity} takes values like \code{"DLBCL"}, \code{"BL"}, \code{"FL"}, \code{"PMBCL"},
-\code{"MCL"}, \code{"MZL"}; \code{tier} is \code{1} (high-confidence), \code{2} (lower-confidence), or
+\code{"MCL"}, \code{"MZL"}, \code{"cHL"}; \code{tier} is \code{1} (high-confidence), \code{2} (lower-confidence), or
 \code{3} (retired). \code{ashm_regions$build} is \code{"grch37"} or \code{"hg38"}.
 }
 

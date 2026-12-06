@@ -19,10 +19,11 @@
 #' | `ashm_regions` | one row per gene x aSHM region x genome build | `gene, chrom, start, end, region, regulatory_comment, build, source_version` |
 #' | `classifier_genes` | one row per classifier feature that names a gene (LymphGen, DLBClass; from GAMBLR.utils' classifier tables) | `classifier, gene, feature, data_type` (ssm, cnv or sv), `subgroup` (the LymphGen subgroup; NA for DLBClass), `classifier_feature` |
 #' | `hit_rules` | one row per tier cut-off (`max_tier` 1 or 2) x gene x entity (`"*"`: the default for entities without a curated list), derived from the tables above at build time | `role, role_source, role_evidence, rule_all, rule_conservative, role_inferred, rule_conservative_inferred`; applied by GAMBLR.utils `apply_hit_rules()` |
+#' | `pathways` | one row per gene x pathway (LLMPP `pathways.tsv`): genes grouped into pathways and modules by function, for pathway figures | `pathway, slug, module, position, gene, citekey, pmid, notes` |
 #' | `build_info` | key/value | provenance: `source` (LLMPP resources/curated), `source_version`, `built_at`, `builder` |
 #'
 #' `gene_entity$entity` takes values like `"DLBCL"`, `"BL"`, `"FL"`, `"PMBCL"`,
-#' `"MCL"`, `"MZL"`; `tier` is `1` (high-confidence), `2` (lower-confidence), or
+#' `"MCL"`, `"MZL"`, `"cHL"`; `tier` is `1` (high-confidence), `2` (lower-confidence), or
 #' `3` (retired). `ashm_regions$build` is `"grch37"` or `"hg38"`.
 #'
 #' @param db_path Optional explicit path to the .db file. Defaults to the copy

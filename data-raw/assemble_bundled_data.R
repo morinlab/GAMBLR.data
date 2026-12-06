@@ -85,7 +85,8 @@ pmids <- list(
     "Collinge_HGBL" = 40674706,
     "Mottok_PMBCL" = 31292115,
     "Schleussner_PMBCL" = 37935654,
-    "Chapuy_PMBL" = 31697821
+    "Chapuy_PMBL" = 31697821,
+    "Maura_cHL" = 36723991
 )
 
 # NCI_DLBCL_Golub mixes exomes from three studies, one per pathology: DLBCL (Lohr 2012), cHL (Wienand 2019) and PMBCL
@@ -881,11 +882,14 @@ mcl_study <- mcl_studies %>%
 # PMBCL_Mottok: Mottok et al. 2019 (95 PMBCL exomes, 74 of them tumour-only; EGAS00001003746). PMBCL_Schleussner:
 # Schleussner et al. 2023 (14 PMBCL genomes with matched normals; EGAS00001006452). Added 2026-12-05 so PMBCL has
 # more PMBCL patients beside the NCI_DLBCL_Golub PMBCLs (Chapuy 2019); neither shares patients with the bundle.
+# cHL_Maura: Maura et al. 2023 (25 cHL genomes of flow-sorted HRS cells with matched normals; EGAS00001006884). Added
+# 2026-12-05 beside the NCI_DLBCL_Golub cHL exomes (Wienand 2019). ctDNA_Montreal (cHL) is unpublished and left out.
 published_cohorts <- data.frame(
-    cohort = c("FL_Ott", "BL_UK_Pediatric", "BL_ICGC", "PMBCL_Mottok", "PMBCL_Schleussner"),
-    study = c("Kalmbach", "Zhou", "Lopez", "Mottok", "Schleussner"),
-    meta_study = c("FL_Kalmbach", "BL_Zhou", "BL_Lopez", "PMBCL_Mottok", "PMBCL_Schleussner"),
-    reference_PMID = c(pmids$Kalmbach_FL, pmids$Zhou_BL, pmids$Lopez_BL, pmids$Mottok_PMBCL, pmids$Schleussner_PMBCL)
+    cohort = c("FL_Ott", "BL_UK_Pediatric", "BL_ICGC", "PMBCL_Mottok", "PMBCL_Schleussner", "cHL_Maura"),
+    study = c("Kalmbach", "Zhou", "Lopez", "Mottok", "Schleussner", "Maura"),
+    meta_study = c("FL_Kalmbach", "BL_Zhou", "BL_Lopez", "PMBCL_Mottok", "PMBCL_Schleussner", "cHL_Maura"),
+    reference_PMID = c(pmids$Kalmbach_FL, pmids$Zhou_BL, pmids$Lopez_BL, pmids$Mottok_PMBCL, pmids$Schleussner_PMBCL,
+                       pmids$Maura_cHL)
 )
 published_meta <- get_gambl_metadata() %>%
     filter(cohort %in% published_cohorts$cohort, seq_type %in% c("genome", "capture")) %>%

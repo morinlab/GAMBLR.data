@@ -57,7 +57,8 @@ entity_files <- c(
   FL    = "fl_genes.tsv",
   PMBCL = "pmbl_genes.tsv",   # entity named as GAMBL's pathology code (the file keeps its old name)
   MCL   = "mcl_genes.tsv",
-  MZL   = "mzl_genes.tsv"
+  MZL   = "mzl_genes.tsv",
+  cHL   = "chl_genes.tsv"     # split from the PMBL list 2026-12; tiers provisional (LLMPP Readme)
 )
 
 # pull a column by any of several candidate names (case-insensitive); NA if absent
@@ -250,6 +251,29 @@ sv_drivers <- if (file.exists(sv_file)) {
 stopifnot(!anyNA(sv_drivers$gene), !anyNA(sv_drivers$entity), !anyNA(sv_drivers$event), !anyNA(sv_drivers$pmid),
           all(grepl("^[0-9]+(;[0-9]+)*$", sv_drivers$pmid)), !anyDuplicated(sv_drivers[, c("gene", "entity", "event")]))
 
+# --- pathways: genes grouped into pathways and modules for pathway figures (LLMPP resources/curated/pathways.tsv; one
+# row per gene x pathway, rules in its Readme). Membership is by function; counting comes from hit_rules.
+pw_file <- file.path(curated_dir, "pathways.tsv")
+pathways <- if (file.exists(pw_file)) {
+  suppressWarnings(read_tsv(pw_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(pathway, slug, module = na_if(module, ""), position = as.integer(position), gene = trimws(gene),
+              citekey = na_if(citekey, ""), pmid = na_if(pmid, ""), notes = na_if(notes, ""),
+              source_version = llmpp_version)
+} else tibble(pathway = character(0), slug = character(0), module = character(0), position = integer(0),
+              gene = character(0), citekey = character(0), pmid = character(0), notes = character(0),
+              source_version = character(0))
+stopifnot(!anyNA(pathways$pathway), !anyNA(pathways$slug), !anyNA(pathways$gene), !anyNA(pathways$position),
+          all(grepl("^[a-z0-9-]+$", pathways$slug)), !anyDuplicated(pathways[, c("slug", "gene")]),
+          !anyDuplicated(pathways[, c("slug", "position")]),
+          all(tapply(pathways$pathway, pathways$slug, function(x) length(unique(x)) == 1)),
+          all(is.na(pathways$pmid) | grepl("^[0-9]+(;[0-9]+)*$", pathways$pmid)))
+pw_known <- unique(c(gene_entity$gene[gene_entity$tier %in% 1:2], na.omit(cn_drivers$gene), sv_drivers$gene))
+pw_unknown <- setdiff(pathways$gene, pw_known)
+if (length(pw_unknown)) message("pathways.tsv genes not on a curated list at tier 1-2 nor a CN/SV driver: ",
+                                paste(pw_unknown, collapse = ", "))
+uncited <- setdiff(na.omit(pathways$citekey), citations$citekey)
+if (length(uncited)) message("pathways.tsv citekeys with no citations row: ", paste(uncited, collapse = ", "))
+
 # --- dN/dS: GAMBL's dNdScv results (hg38 run), collected by data-raw/dndscv_results.R into inst/extdata ----------------
 # dndscv: one row per gene model x pathology (gene = current symbol, gene_name = dNdScv's model name; entity = this
 # database's entity name, the same as the pathology code). dndscv_runs: per-pathology cohort counts and run provenance.
@@ -372,6 +396,7 @@ dbWriteTable(con, "sv_drivers", as.data.frame(sv_drivers), overwrite = TRUE)
 dbWriteTable(con, "dndscv", as.data.frame(dndscv), overwrite = TRUE)
 dbWriteTable(con, "dndscv_runs", as.data.frame(dndscv_runs), overwrite = TRUE)
 dbWriteTable(con, "hit_rules", hit_rules, overwrite = TRUE)
+dbWriteTable(con, "pathways", as.data.frame(pathways), overwrite = TRUE)
 dbWriteTable(con, "build_info", data.frame(
   key   = c("source", "source_version", "built_at", "builder"),
   value = c("LLMPP resources/curated", llmpp_version,
@@ -387,12 +412,14 @@ dbExecute(con, "CREATE INDEX idx_cn_gene ON cn_drivers(gene)")
 dbExecute(con, "CREATE INDEX idx_sv_gene ON sv_drivers(gene)")
 dbExecute(con, "CREATE INDEX idx_dndscv_gene ON dndscv(gene)")
 dbExecute(con, "CREATE INDEX idx_hit_rules_gene ON hit_rules(gene)")
+dbExecute(con, "CREATE INDEX idx_pathways_slug ON pathways(slug)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_cite_key ON citations(citekey)")
 dbExecute(con, "CREATE INDEX idx_classifier_gene ON classifier_genes(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_biotype_gene ON gene_biotypes(gene)")
 
-cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  hit_rules   : %d rows (max_tier 1: %d)\n  version     : %s\n",
+cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  hit_rules   : %d rows (max_tier 1: %d)\n  pathways    : %d genes in %d pathways\n  version     : %s\n",
             out_db, nrow(gene_entity), dplyr::n_distinct(gene_entity$gene),
             dplyr::n_distinct(gene_entity$entity), n_filled, nrow(citations),
             nrow(ashm_regions), nrow(classifier_genes), dplyr::n_distinct(classifier_genes$gene),
-            nrow(hit_rules), sum(hit_rules$max_tier == 1), llmpp_version))
+            nrow(hit_rules), sum(hit_rules$max_tier == 1), nrow(pathways), dplyr::n_distinct(pathways$slug),
+            llmpp_version))
