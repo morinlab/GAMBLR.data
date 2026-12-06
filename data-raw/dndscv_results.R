@@ -87,16 +87,23 @@ genes <- select(genes, -ashm_run)
 # ---- per-pathology run table -----------------------------------------------------------------------------------------
 per_path <- run_info |>
   filter(grepl("\\.", key) & sub("\\..*$", "", key) %in% unique(genes$pathology)) |>
-  mutate(pathology = sub("\\.[^.]+$", "", key), field = sub("^.*\\.", "", key)) |>
+  # <pathology>.<field>; a field can itself contain dots (MZL.GAMBLR.utils, from a run of only some pathologies)
+  mutate(pathology = sub("\\..*$", "", key), field = sub("^[^.]*\\.", "", key)) |>
   select(pathology, field, value) |>
   tidyr::pivot_wider(names_from = field, values_from = value) |>
-  mutate(across(-pathology, as.integer))
+  mutate(across(any_of(c("patients", "genomes", "exomes", "matched", "mutations", "hypermutators_excluded",
+                         "genes_q_below_0_1")), as.integer))
 strip_paths <- function(x) gsub("(^| )/[^ ]*/", "\\1", x)       # absolute paths -> file names
 shared <- run_info |> filter(!(grepl("\\.", key) & sub("\\..*$", "", key) %in% unique(genes$pathology))) |>
   mutate(value = strip_paths(value))
+# run-level fields (dates, code, settings) are shared, except for pathologies run on their own later, whose own
+# values (e.g. MZL.run_started) take precedence
+shared_vals <- setNames(shared$value, shared$key)
 runs <- per_path |>
-  mutate(entity = ifelse(pathology %in% names(entity_of), entity_of[pathology], pathology), .after = pathology) |>
-  bind_cols(as_tibble(as.list(setNames(shared$value, shared$key))))
+  mutate(entity = ifelse(pathology %in% names(entity_of), entity_of[pathology], pathology), .after = pathology)
+for (k in names(shared_vals)) {
+  runs[[k]] <- if (k %in% colnames(per_path)) coalesce(strip_paths(runs[[k]]), shared_vals[[k]]) else shared_vals[[k]]
+}
 
 write_tsv(genes, out_genes, na = "")
 write_tsv(runs, out_runs, na = "")

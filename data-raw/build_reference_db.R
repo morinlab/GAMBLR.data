@@ -58,7 +58,8 @@ entity_files <- c(
   PMBCL = "pmbl_genes.tsv",   # entity named as GAMBL's pathology code (the file keeps its old name)
   MCL   = "mcl_genes.tsv",
   MZL   = "mzl_genes.tsv",
-  cHL   = "chl_genes.tsv"     # split from the PMBL list 2026-12; tiers provisional (LLMPP Readme)
+  cHL   = "chl_genes.tsv",    # split from the PMBL list 2026-12; tiers provisional (LLMPP Readme)
+  PBL   = "pbl_genes.tsv"     # started 2026-12 (LLMPP Readme)
 )
 
 # pull a column by any of several candidate names (case-insensitive); NA if absent
