@@ -118,9 +118,11 @@ all_cols <- c(
 # other name.
 # The genes Lymphopedia has pages for -- tier 1 in at least one entity in the LLMPP gene lists, every aSHM gene
 # (MIR142 for MIR142HG), every gene with a mutation feature in a GAMBL classifier (LymphGen, DLBClass; the
-# classifier_genes table) and the curated featured genes (the featured_genes table) -- plus the older comprehensive DLBCL list, all from this package's reference database. The
-# comprehensive list alone (235 genes) left 66 of them, e.g. CCND1, BIRC3, NSD2/WHSC1, TERT, POT1 and PVT1, with no
-# genome calls. Tier 2/3-only genes aren't added (about 113 Mb more of windows; decision 2026-11-28).
+# classifier_genes table), the curated featured genes (the featured_genes table) and the genes of Lymphopedia's
+# group pages (the gene_groups table), all from this package's reference database. Nothing else: tier 2/3-only
+# genes aren't added (about 113 Mb more of windows; decision 2026-11-28), and the older comprehensive DLBCL list
+# (lymphoma_genes_comprehensive) was dropped 2026-12-05 (Ryan): 79 genes outside these rules, ~19% of the bundle's
+# mutation rows.
 site_genes <- local({
     con <- DBI::dbConnect(RSQLite::SQLite(), "inst/extdata/gambl_reference.db", flags = RSQLite::SQLITE_RO)
     on.exit(DBI::dbDisconnect(con))
@@ -137,7 +139,7 @@ site_genes <- local({
                else character(0)
     unique(c(tier1, ashm, ifelse(ashm == "MIR142HG", "MIR142", ashm), classifier, featured, grouped))
 })
-all_lymphoma_genes <- GAMBLR.utils::expand_gene_aliases(unique(c(lymphoma_genes_comprehensive$Gene, site_genes)))
+all_lymphoma_genes <- GAMBLR.utils::expand_gene_aliases(unique(site_genes))
 
 # Genes whose grch37 SLMS-3 annotation is replaced by their hg38 calls lifted to grch37 (hg38 annotation kept): the
 # grch37 annotation is wrong for them and re-annotating every sample isn't practical (decision 2026-11-28).
