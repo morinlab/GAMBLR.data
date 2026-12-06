@@ -150,6 +150,38 @@ site_genes <- local({
 })
 all_lymphoma_genes <- GAMBLR.utils::expand_gene_aliases(unique(site_genes))
 
+# Which of a site gene's SLMS-3 calls are loaded (decision 2026-12-06, Ryan). By default only coding and splice calls
+# (GAMBLR.data:::coding_class: non-silent coding, Silent, Splice_Site, Splice_Region, Translation_Start_Site), since
+# whole-gene windows were mostly intronic and flanking calls nothing uses. The whole window is kept for:
+#   - aSHM genes (their non-coding mutations are the point),
+#   - genes with no coding calls at all in the pull (non-coding genes, e.g. MALAT1, NEAT1),
+#   - genes in data-raw/bundle_full_gene_body.tsv (e.g. HNRNPH1),
+# and non-coding calls are also kept within 4 kb either side of the TSS of genes with a LymphGen tss4kb feature
+# (Synon: silent and non-coding mutations near the TSS). Publication MAFs and the cell lines' genome-wide pull keep
+# their existing (published) configuration. genome_coverage records the scope of each window.
+full_body_genes <- local({
+    con <- DBI::dbConnect(RSQLite::SQLite(), "inst/extdata/gambl_reference.db", flags = RSQLite::SQLITE_RO)
+    on.exit(DBI::dbDisconnect(con))
+    ashm <- DBI::dbGetQuery(con, "SELECT DISTINCT gene FROM ashm_regions WHERE gene != 'None'")$gene
+    listed <- read.delim("data-raw/bundle_full_gene_body.tsv", comment.char = "#")$gene
+    GAMBLR.utils::expand_gene_aliases(unique(c(ashm, ifelse(ashm == "MIR142HG", "MIR142", ashm), listed)))
+})
+tss_genes <- local({
+    con <- DBI::dbConnect(RSQLite::SQLite(), "inst/extdata/gambl_reference.db", flags = RSQLite::SQLITE_RO)
+    on.exit(DBI::dbDisconnect(con))
+    g <- DBI::dbGetQuery(con, "SELECT DISTINCT gene FROM classifier_genes
+                               WHERE classifier = 'LymphGen' AND data_type = 'ssm' AND feature LIKE '%tss4kb'")$gene
+    setdiff(g, full_body_genes)
+})
+TSS_WINDOW_BP <- 4000
+tss_windows <- function(build) {
+    w <- GAMBLR.utils::get_gene_tss(tss_genes, genome_build = build, window = c(-TSS_WINDOW_BP, TSS_WINDOW_BP))
+    data.frame(chrom = sub("^chr", "", as.character(w$chrom)), start = w$window_start, end = w$window_end,
+               gene = w$gene)
+}
+message("[DIAG] gene scope: ", length(full_body_genes), " full-body symbols (with aliases); TSS +/- ", TSS_WINDOW_BP,
+        " bp for ", length(tss_genes), " LymphGen tss4kb genes: ", paste(tss_genes, collapse = ", "))
+
 # Genes whose grch37 SLMS-3 annotation is replaced by their hg38 calls lifted to grch37 (hg38 annotation kept): the
 # grch37 annotation is wrong for them and re-annotating every sample isn't practical (decision 2026-11-28).
 #   MAP3K14: grch37 annotates on a non-coding transcript (ENST00000344686), so coding changes are "RNA", and calls in
@@ -1446,6 +1478,31 @@ slms3_hg38 <- bind_rows(
 print("Done collecting hg38 SLMS-3")
 diag_summary_maf(slms3_hg38, "slms3_hg38 (panel-restricted pull, pre cell-line union)")
 
+# Apply the gene scope (see full_body_genes above). Genes with no coding call in either build are non-coding genes and
+# keep their whole window.
+noncoding_genes <- setdiff(unique(c(slms3_grch37$Hugo_Symbol, slms3_hg38$Hugo_Symbol)),
+                           c(slms3_grch37$Hugo_Symbol[slms3_grch37$Variant_Classification %in% diag_coding_class],
+                             slms3_hg38$Hugo_Symbol[slms3_hg38$Variant_Classification %in% diag_coding_class]))
+message("[DIAG] gene scope: whole window kept for genes without coding calls: ", paste(sort(noncoding_genes), collapse = ", "))
+apply_gene_scope <- function(maf, build) {
+    w <- tss_windows(build)
+    chrom <- sub("^chr", "", as.character(maf$Chromosome))
+    near_tss <- rep(FALSE, nrow(maf))
+    for (i in seq_len(nrow(w))) {
+        near_tss <- near_tss | (chrom == w$chrom[i] & maf$Start_Position >= w$start[i] & maf$Start_Position <= w$end[i])
+    }
+    keep <- maf$Variant_Classification %in% diag_coding_class | maf$Hugo_Symbol %in% c(full_body_genes, noncoding_genes) |
+        near_tss
+    message(sprintf("[DIAG] gene scope (%s): %d of %d SLMS-3 rows kept (%d by TSS window only)", build, sum(keep),
+                    nrow(maf), sum(near_tss & !(maf$Variant_Classification %in% diag_coding_class |
+                                                    maf$Hugo_Symbol %in% c(full_body_genes, noncoding_genes)))))
+    maf[keep, , drop = FALSE]
+}
+slms3_grch37 <- apply_gene_scope(slms3_grch37, "grch37")
+slms3_hg38 <- apply_gene_scope(slms3_hg38, "hg38")
+diag_summary_maf(slms3_grch37, "slms3_grch37 (gene scope applied)")
+diag_summary_maf(slms3_hg38, "slms3_hg38 (gene scope applied)")
+
 # Cell lines get their own, separate, genome-WIDE SNV pull -- not restricted
 # to the lymphoma gene panel like every other cohort above. This matches
 # their original pre-refactor behaviour, which was lost when they were first
@@ -1579,16 +1636,25 @@ print("done extracting aSHM mutations from GAMBLR.results")
 # pulled above. Written to gambl_mutations.db as genome_coverage, so tools can tell "no mutation" from "no data"
 # (outside these, only coding calls and publication MAFs are present). Exomes are covered only where their capture
 # kits reach, which isn't recorded here.
-coverage_rows <- function(bed, build, source) {
+# scope: "full" where every mutation is present; "coding" for gene windows where only coding and splice calls were
+# loaded (see full_body_genes above), so tools treat their non-coding parts as no data.
+coverage_rows <- function(bed, build, source, scope = "full") {
     bed <- as.data.frame(bed)
     data.frame(genome_build = build, chrom = sub("^chr", "", as.character(bed[[1]])), start = as.integer(bed[[2]]),
-               end = as.integer(bed[[3]]), source = source, name = as.character(bed[[4]]))
+               end = as.integer(bed[[3]]), source = source, name = as.character(bed[[4]]), scope = scope)
+}
+gene_window_rows <- function(bed, build) {
+    x <- coverage_rows(bed, build, paste0("lymphoma gene +/- ", GENE_PAD_BP, " bp"))
+    x$scope <- ifelse(x$name %in% c(full_body_genes, noncoding_genes), "full", "coding")
+    w <- tss_windows(build)
+    bind_rows(x, data.frame(genome_build = build, chrom = w$chrom, start = as.integer(w$start), end = as.integer(w$end),
+                            source = paste0("LymphGen TSS +/- ", TSS_WINDOW_BP, " bp"), name = w$gene, scope = "full"))
 }
 sample_data$genome_coverage <- bind_rows(
     coverage_rows(regions_bed_grch37, "grch37", "aSHM region"),
     coverage_rows(regions_bed_hg38, "hg38", "aSHM region"),
-    coverage_rows(lymphoma_genes_bed_grch37, "grch37", paste0("lymphoma gene +/- ", GENE_PAD_BP, " bp")),
-    coverage_rows(lymphoma_genes_bed_hg38, "hg38", paste0("lymphoma gene +/- ", GENE_PAD_BP, " bp"))
+    gene_window_rows(lymphoma_genes_bed_grch37, "grch37"),
+    gene_window_rows(lymphoma_genes_bed_hg38, "hg38")
 )
 stopifnot(!anyNA(sample_data$genome_coverage$start), !anyNA(sample_data$genome_coverage$end))
 

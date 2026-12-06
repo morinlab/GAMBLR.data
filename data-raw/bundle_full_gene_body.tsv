@@ -1,0 +1,5 @@
+# Site genes whose whole gene window (gene +/- GENE_PAD_BP) is loaded, not just their coding and splice calls. aSHM
+# genes, genes with no coding calls (non-coding genes) and LymphGen's TSS +/- 4 kb windows are handled by rule in
+# data-raw/assemble_bundled_data.R; list other genes here. Reviewed by Ryan; add a reason and date for each.
+gene	reason	date
+HNRNPH1	intronic and splice-region mutations around exon 4 are the recurrent lesion, not only coding changes	2026-12-06
