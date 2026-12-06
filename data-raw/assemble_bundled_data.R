@@ -118,8 +118,9 @@ all_cols <- c(
 # other name.
 # The genes Lymphopedia has pages for -- tier 1 in at least one entity in the LLMPP gene lists, every aSHM gene
 # (MIR142 for MIR142HG), every gene with a mutation feature in a GAMBL classifier (LymphGen, DLBClass; the
-# classifier_genes table), the curated featured genes (the featured_genes table) and the genes of Lymphopedia's
-# group pages (the gene_groups table), all from this package's reference database. Nothing else: tier 2/3-only
+# classifier_genes table), the curated featured genes (the featured_genes table), the genes of Lymphopedia's
+# group pages (the gene_groups table) and genes significant in GAMBL's dNdScv runs (the dndscv table), all from this
+# package's reference database, minus data-raw/bundle_gene_exclusions.tsv. Nothing else: tier 2/3-only
 # genes aren't added (about 113 Mb more of windows; decision 2026-11-28), and the older comprehensive DLBCL list
 # (lymphoma_genes_comprehensive) was dropped 2026-12-05 (Ryan): 79 genes outside these rules, ~19% of the bundle's
 # mutation rows.
@@ -137,7 +138,15 @@ site_genes <- local({
     # genes of Lymphopedia's group pages (LLMPP lymphopedia_gene_groups.tsv), e.g. the IGH constant genes
     grouped <- if ("gene_groups" %in% DBI::dbListTables(con)) DBI::dbGetQuery(con, "SELECT gene FROM gene_groups")$gene
                else character(0)
-    unique(c(tier1, ashm, ifelse(ashm == "MIR142HG", "MIR142", ashm), classifier, featured, grouped))
+    # genes under positive selection in GAMBL's own dNdScv runs (global q < 0.1 in any entity; blacklisted genes have
+    # no q values), added 2026-12-06 (Ryan), e.g. BCOR, INO80 and KDM6A in DLBCL; IG genes included (the site handles
+    # them separately)
+    dnds <- if ("dndscv" %in% DBI::dbListTables(con))
+                DBI::dbGetQuery(con, "SELECT DISTINCT gene FROM dndscv WHERE qglobal_cv < 0.1")$gene else character(0)
+    # reviewed exceptions, never loaded (data-raw/bundle_gene_exclusions.tsv)
+    excluded <- read.delim("data-raw/bundle_gene_exclusions.tsv", comment.char = "#")$gene
+    genes <- unique(c(tier1, ashm, ifelse(ashm == "MIR142HG", "MIR142", ashm), classifier, featured, grouped, dnds))
+    setdiff(genes, excluded)
 })
 all_lymphoma_genes <- GAMBLR.utils::expand_gene_aliases(unique(site_genes))
 
