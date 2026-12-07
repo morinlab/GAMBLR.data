@@ -258,16 +258,19 @@ pw_file <- file.path(curated_dir, "pathways.tsv")
 pathways <- if (file.exists(pw_file)) {
   suppressWarnings(read_tsv(pw_file, col_types = cols(.default = "c"), comment = "#")) |>
     transmute(pathway, slug, module = na_if(module, ""), position = as.integer(position), gene = trimws(gene),
+              protein = na_if(trimws(protein), ""),
               citekey = na_if(citekey, ""), pmid = na_if(pmid, ""), notes = na_if(notes, ""),
               source_version = llmpp_version)
 } else tibble(pathway = character(0), slug = character(0), module = character(0), position = integer(0),
-              gene = character(0), citekey = character(0), pmid = character(0), notes = character(0),
+              gene = character(0), protein = character(0), citekey = character(0), pmid = character(0), notes = character(0),
               source_version = character(0))
 stopifnot(!anyNA(pathways$pathway), !anyNA(pathways$slug), !anyNA(pathways$gene), !anyNA(pathways$position),
           all(grepl("^[a-z0-9-]+$", pathways$slug)), !anyDuplicated(pathways[, c("slug", "gene")]),
           !anyDuplicated(pathways[, c("slug", "position")]),
           all(tapply(pathways$pathway, pathways$slug, function(x) length(unique(x)) == 1)),
-          all(is.na(pathways$pmid) | grepl("^[0-9]+(;[0-9]+)*$", pathways$pmid)))
+          all(is.na(pathways$pmid) | grepl("^[0-9]+(;[0-9]+)*$", pathways$pmid)),
+          # one protein name per gene, whichever pathway rows carry it
+          all(tapply(pathways$protein, pathways$gene, function(x) length(unique(x)) == 1)))
 pw_known <- unique(c(gene_entity$gene[gene_entity$tier %in% 1:2], na.omit(cn_drivers$gene), sv_drivers$gene))
 pw_unknown <- setdiff(pathways$gene, pw_known)
 if (length(pw_unknown)) message("pathways.tsv genes not on a curated list at tier 1-2 nor a CN/SV driver: ",
