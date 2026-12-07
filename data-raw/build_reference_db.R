@@ -275,6 +275,32 @@ if (length(pw_unknown)) message("pathways.tsv genes not on a curated list at tie
 uncited <- setdiff(na.omit(pathways$citekey), citations$citekey)
 if (length(uncited)) message("pathways.tsv citekeys with no citations row: ", paste(uncited, collapse = ", "))
 
+# --- pathway edges: directed relationships between genes in a pathway (LLMPP resources/curated/pathway_edges.tsv; one
+# row per edge, rules in its Readme). An endpoint that isn't a member of the pathway is a context node: drawn, never
+# counted. context_entities is provenance only (where the relationship was shown); it never restricts counting.
+pe_file <- file.path(curated_dir, "pathway_edges.tsv")
+pathway_edges <- if (file.exists(pe_file)) {
+  suppressWarnings(read_tsv(pe_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(edge_id, pathway, source = trimws(source), target = trimws(target), effect, mechanism = na_if(mechanism, ""),
+              context_entities = na_if(context_entities, ""), evidence = na_if(evidence, ""),
+              citekey = na_if(citekey, ""), pmid = na_if(pmid, ""), notes = na_if(notes, ""),
+              source_version = llmpp_version) |>
+    left_join(distinct(pathways, pathway, slug), by = "pathway") |> relocate(slug, .after = pathway)
+} else tibble(edge_id = character(0), pathway = character(0), slug = character(0), source = character(0),
+              target = character(0), effect = character(0), mechanism = character(0), context_entities = character(0),
+              evidence = character(0), citekey = character(0), pmid = character(0), notes = character(0),
+              source_version = character(0))
+stopifnot(!anyNA(pathway_edges$edge_id), !anyDuplicated(pathway_edges$edge_id),
+          !anyNA(pathway_edges$slug),   # every edge belongs to a curated pathway
+          !anyNA(pathway_edges$source), !anyNA(pathway_edges$target),
+          all(pathway_edges$effect %in% c("activates", "inhibits", "binds")),
+          all(is.na(pathway_edges$pmid) | grepl("^[0-9]+(;[0-9]+)*$", pathway_edges$pmid)))
+pe_member <- paste(pathway_edges$slug, pathway_edges$source) %in% paste(pathways$slug, pathways$gene) |
+  paste(pathway_edges$slug, pathway_edges$target) %in% paste(pathways$slug, pathways$gene)
+stopifnot(all(pe_member))   # an edge between two context nodes belongs to some other pathway
+uncited <- setdiff(na.omit(pathway_edges$citekey), citations$citekey)
+if (length(uncited)) message("pathway_edges.tsv citekeys with no citations row: ", paste(uncited, collapse = ", "))
+
 # --- dN/dS: GAMBL's dNdScv results (hg38 run), collected by data-raw/dndscv_results.R into inst/extdata ----------------
 # dndscv: one row per gene model x pathology (gene = current symbol, gene_name = dNdScv's model name; entity = this
 # database's entity name, the same as the pathology code). dndscv_runs: per-pathology cohort counts and run provenance.
@@ -398,6 +424,7 @@ dbWriteTable(con, "dndscv", as.data.frame(dndscv), overwrite = TRUE)
 dbWriteTable(con, "dndscv_runs", as.data.frame(dndscv_runs), overwrite = TRUE)
 dbWriteTable(con, "hit_rules", hit_rules, overwrite = TRUE)
 dbWriteTable(con, "pathways", as.data.frame(pathways), overwrite = TRUE)
+dbWriteTable(con, "pathway_edges", as.data.frame(pathway_edges), overwrite = TRUE)
 dbWriteTable(con, "build_info", data.frame(
   key   = c("source", "source_version", "built_at", "builder"),
   value = c("LLMPP resources/curated", llmpp_version,
@@ -414,13 +441,14 @@ dbExecute(con, "CREATE INDEX idx_sv_gene ON sv_drivers(gene)")
 dbExecute(con, "CREATE INDEX idx_dndscv_gene ON dndscv(gene)")
 dbExecute(con, "CREATE INDEX idx_hit_rules_gene ON hit_rules(gene)")
 dbExecute(con, "CREATE INDEX idx_pathways_slug ON pathways(slug)")
+dbExecute(con, "CREATE INDEX idx_pathway_edges_slug ON pathway_edges(slug)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_cite_key ON citations(citekey)")
 dbExecute(con, "CREATE INDEX idx_classifier_gene ON classifier_genes(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_biotype_gene ON gene_biotypes(gene)")
 
-cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  hit_rules   : %d rows (max_tier 1: %d)\n  pathways    : %d genes in %d pathways\n  version     : %s\n",
+cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  hit_rules   : %d rows (max_tier 1: %d)\n  pathways    : %d genes in %d pathways (%d edges)\n  version     : %s\n",
             out_db, nrow(gene_entity), dplyr::n_distinct(gene_entity$gene),
             dplyr::n_distinct(gene_entity$entity), n_filled, nrow(citations),
             nrow(ashm_regions), nrow(classifier_genes), dplyr::n_distinct(classifier_genes$gene),
-            nrow(hit_rules), sum(hit_rules$max_tier == 1), nrow(pathways), dplyr::n_distinct(pathways$slug),
+            nrow(hit_rules), sum(hit_rules$max_tier == 1), nrow(pathways), dplyr::n_distinct(pathways$slug), nrow(pathway_edges),
             llmpp_version))
