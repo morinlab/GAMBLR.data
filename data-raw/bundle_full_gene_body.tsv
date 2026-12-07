@@ -3,3 +3,4 @@
 # data-raw/assemble_bundled_data.R; list other genes here. Reviewed by Ryan; add a reason and date for each.
 gene	reason	date
 HNRNPH1	intronic and splice-region mutations around exon 4 are the recurrent lesion, not only coding changes	2026-12-06
+NFKBIZ	3' UTR mutations (curated NFKBIZ_UTR region) are a recurrent driver lesion, so the UTR must be loaded whatever its aSHM status	2026-12-07
