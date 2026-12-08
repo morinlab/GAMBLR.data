@@ -46,6 +46,45 @@ generate_data <- function(
     )
 }
 
+# The latest aSHM catalogue comes from LLMPP (resources/curated/aSHM), its single source, so the package can't drift
+# from the curated list that Lymphopedia, GAMBLR.chat and the mutations bundle use. LLMPP_DIR points at a local LLMPP
+# checkout (e.g. to build from unpushed changes); otherwise main on GitHub is used. Columns are renamed to this
+# package's conventions (chr_name, hg19_/hg38_start, hg19_/hg38_end). When the catalogue differs from the version
+# `_latest` points to, it's written as the next version (e.g. 0.7) and `_latest` repointed, so earlier versions are
+# never rewritten; that version's objects then need an entry in R/data.R.
+llmpp_ashm <- function(file) {
+    base <- Sys.getenv("LLMPP_DIR", "")
+    src <- if (nzchar(base)) file.path(base, "resources/curated/aSHM", file) else
+        paste0("https://raw.githubusercontent.com/morinlab/LLMPP/refs/heads/main/resources/curated/aSHM/", file)
+    read.delim(src, colClasses = "character")
+}
+ashm_dir <- "inst/extdata/somatic_hypermutation_locations"
+ashm_new <- list()
+for (b in list(c("GRCh37", "somatic_hypermutation_locations_GRCh37.txt", "hg19"),
+               c("GRCh38", "somatic_hypermutation_locations_hg38.txt", "hg38"))) {
+    x <- llmpp_ashm(b[2])
+    colnames(x)[1:3] <- c("chr_name", paste0(b[3], "_start"), paste0(b[3], "_end"))
+    x[[2]] <- as.integer(x[[2]]); x[[3]] <- as.integer(x[[3]])
+    stopifnot(identical(colnames(x), c("chr_name", paste0(b[3], c("_start", "_end")), "gene", "region", "regulatory_comment")),
+              !anyNA(x[[2]]), !anyNA(x[[3]]), all(x[[3]] > x[[2]]))
+    ashm_new[[b[1]]] <- x
+}
+ashm_current <- Sys.readlink(file.path(ashm_dir, "_latest"))
+ashm_changed <- any(vapply(names(ashm_new), function(b) {
+    old <- read.delim(file.path(ashm_dir, ashm_current, paste0(b, ".tsv")), colClasses = "character")
+    new <- ashm_new[[b]]; new[] <- lapply(new, as.character); new[is.na(new)] <- "NA"; old[is.na(old)] <- "NA"
+    !identical(unname(as.list(old)), unname(as.list(new)))
+}, logical(1)))
+if (ashm_changed) {
+    ashm_next <- sprintf("%.1f", as.numeric(ashm_current) + 0.1)
+    dir.create(file.path(ashm_dir, ashm_next), showWarnings = FALSE)
+    for (b in names(ashm_new)) write_tsv(ashm_new[[b]], file.path(ashm_dir, ashm_next, paste0(b, ".tsv")), na = "NA")
+    unlink(file.path(ashm_dir, "_latest"))
+    file.symlink(ashm_next, file.path(ashm_dir, "_latest"))
+    message("aSHM catalogue changed in LLMPP: written as version ", ashm_next, " (_latest -> ", ashm_next,
+            "); document its objects in R/data.R")
+}
+
 # Coordinate-based data objects
 # All possible names of datasets
 datasets <- c(
@@ -61,13 +100,7 @@ genome_builds <- c(
 # All possible versions
 # This will need to be modified with the release of new data
 versions <- c(
-    "0.0",
-    "0.1",
-    "0.2",
-    "0.3",
-    "0.4",
-    "0.5",
-    "0.6",
+    sort(setdiff(list.files("inst/extdata/somatic_hypermutation_locations"), "_latest")),
     "_latest"
 )
 

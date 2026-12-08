@@ -7,7 +7,7 @@
 \format{
 \subsection{\code{somatic_hypermutation_locations_GRCh37_v_latest}}{
 
-A data frame with 127 rows and 6 columns.
+A data frame with 133 rows and 6 columns.
 \describe{
 \item{chr_name}{Chromsome name.}
 \item{hg19_start}{Start coordinate for region in respect to hg19.}
