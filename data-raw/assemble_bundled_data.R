@@ -1092,6 +1092,23 @@ diag_summary(fix, "fix (post public-column whitelist)", study_col = "study")
 
 fix <- fix %>% filter(!is.na(study))
 
+# DLBClass: GAMBL's DLBClass run through GAMBLR.predict (GAMBLR.results::collate_dlbclass(source = "gamblr_predict"),
+# the gambl repo's versioned_results/DLBclass-GAMBLR/), by tumour sample_id. For every tumour classified, the top
+# cluster (C1-C5; no low-confidence calls relabelled) and its confidence, with copy number (dlbclass) and without
+# (dlbclass_no_cnv); consumers apply their own confidence cut-off. Reddy's with-copy-number calls are left blank until
+# its copy-number input is checked (its C2 calls are far above the other cohorts'; decision 2026-12-09).
+dlbclass_calls <- GAMBLR.results::collate_dlbclass(distinct(fix, sample_id), source = "gamblr_predict") %>%
+    select(sample_id, dlbclass, dlbclass_confidence, dlbclass_no_cnv, dlbclass_no_cnv_confidence)
+stopifnot(!anyDuplicated(dlbclass_calls$sample_id))
+fix <- fix %>%
+    left_join(dlbclass_calls, by = "sample_id") %>%
+    mutate(dlbclass = ifelse(cohort %in% "dlbcl_reddy", NA_character_, dlbclass),
+           dlbclass_confidence = ifelse(cohort %in% "dlbcl_reddy", NA_real_, dlbclass_confidence))
+message("[DIAG] DLBClass (with copy number): ", paste(names(table(fix$dlbclass, useNA = "ifany")),
+                                                      table(fix$dlbclass, useNA = "ifany"), sep = "=", collapse = ", "),
+        "; without copy number: ", sum(!is.na(fix$dlbclass_no_cnv)), " calls (",
+        sum(!is.na(fix$dlbclass_no_cnv) & fix$cohort %in% "dlbcl_reddy"), " Reddy)")
+
 diag_missing(pre_join_ids, fix$sample_id, "fix: post-join !is.na(study) filter (sample_ids dropped here)")
 diag_summary(fix, "fix (post filter !is.na(study))", study_col = "study")
 
