@@ -21,6 +21,7 @@
 #' | `hit_rules` | one row per tier cut-off (`max_tier` 1 or 2) x gene x entity (`"*"`: the default for entities without a curated list), derived from the tables above at build time | `role, role_source, role_evidence, rule_all, rule_conservative, role_inferred, rule_conservative_inferred`; applied by GAMBLR.utils `apply_hit_rules()` |
 #' | `pathways` | one row per gene x pathway (LLMPP `pathways.tsv`): genes grouped into pathways and modules by function, for pathway figures | `pathway, slug, module, position, gene, protein, citekey, pmid, notes` |
 #' | `pathway_edges` | one row per directed edge between genes of a pathway (LLMPP `pathway_edges.tsv`); an endpoint that isn't a member of that pathway is a context node (drawn, never counted) | `edge_id, pathway, slug, source, target, effect` (activates, inhibits or binds), `mechanism, context_entities` (provenance only), `evidence, citekey, pmid, notes` |
+#' | `pathway_references` | one row per pathway x review (LLMPP `pathway_references.tsv`): the reviews a pathway's membership follows as a whole | `slug, scope, citekey, pmid, notes` |
 #' | `build_info` | key/value | provenance: `source` (LLMPP resources/curated), `source_version`, `built_at`, `builder` |
 #'
 #' `gene_entity$entity` takes values like `"DLBCL"`, `"BL"`, `"FL"`, `"PMBCL"`,

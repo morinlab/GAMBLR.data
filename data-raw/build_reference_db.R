@@ -304,6 +304,19 @@ stopifnot(all(pe_member))   # an edge between two context nodes belongs to some 
 uncited <- setdiff(na.omit(pathway_edges$citekey), citations$citekey)
 if (length(uncited)) message("pathway_edges.tsv citekeys with no citations row: ", paste(uncited, collapse = ", "))
 
+# --- pathway references: the reviews a pathway's membership follows as a whole (LLMPP
+# resources/curated/pathway_references.tsv; one row per pathway and review, rules in its Readme)
+pr_file <- file.path(curated_dir, "pathway_references.tsv")
+pathway_references <- if (file.exists(pr_file)) {
+  suppressWarnings(read_tsv(pr_file, col_types = cols(.default = "c"), comment = "#")) |>
+    transmute(slug, scope = na_if(scope, ""), citekey = na_if(citekey, ""), pmid = na_if(pmid, ""),
+              notes = na_if(notes, ""), source_version = llmpp_version)
+} else tibble(slug = character(0), scope = character(0), citekey = character(0), pmid = character(0),
+              notes = character(0), source_version = character(0))
+stopifnot(all(pathway_references$slug %in% pathways$slug),   # every reference belongs to a curated pathway
+          !anyNA(pathway_references$pmid), all(grepl("^[0-9]+$", pathway_references$pmid)),
+          !anyDuplicated(pathway_references[, c("slug", "pmid")]))
+
 # --- dN/dS: GAMBL's dNdScv results (hg38 run), collected by data-raw/dndscv_results.R into inst/extdata ----------------
 # dndscv: one row per gene model x pathology (gene = current symbol, gene_name = dNdScv's model name; entity = this
 # database's entity name, the same as the pathology code). dndscv_runs: per-pathology cohort counts and run provenance.
@@ -428,6 +441,7 @@ dbWriteTable(con, "dndscv_runs", as.data.frame(dndscv_runs), overwrite = TRUE)
 dbWriteTable(con, "hit_rules", hit_rules, overwrite = TRUE)
 dbWriteTable(con, "pathways", as.data.frame(pathways), overwrite = TRUE)
 dbWriteTable(con, "pathway_edges", as.data.frame(pathway_edges), overwrite = TRUE)
+dbWriteTable(con, "pathway_references", as.data.frame(pathway_references), overwrite = TRUE)
 dbWriteTable(con, "build_info", data.frame(
   key   = c("source", "source_version", "built_at", "builder"),
   value = c("LLMPP resources/curated", llmpp_version,
@@ -449,9 +463,9 @@ dbExecute(con, "CREATE UNIQUE INDEX idx_cite_key ON citations(citekey)")
 dbExecute(con, "CREATE INDEX idx_classifier_gene ON classifier_genes(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_biotype_gene ON gene_biotypes(gene)")
 
-cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  hit_rules   : %d rows (max_tier 1: %d)\n  pathways    : %d genes in %d pathways (%d edges)\n  version     : %s\n",
+cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  hit_rules   : %d rows (max_tier 1: %d)\n  pathways    : %d genes in %d pathways (%d edges, %d references)\n  version     : %s\n",
             out_db, nrow(gene_entity), dplyr::n_distinct(gene_entity$gene),
             dplyr::n_distinct(gene_entity$entity), n_filled, nrow(citations),
             nrow(ashm_regions), nrow(classifier_genes), dplyr::n_distinct(classifier_genes$gene),
             nrow(hit_rules), sum(hit_rules$max_tier == 1), nrow(pathways), dplyr::n_distinct(pathways$slug), nrow(pathway_edges),
-            llmpp_version))
+            nrow(pathway_references), llmpp_version))

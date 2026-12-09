@@ -36,6 +36,7 @@ bundled inside the package (\code{inst/extdata/gambl_reference.db}).
    \code{hit_rules} \tab one row per tier cut-off (\code{max_tier} 1 or 2) x gene x entity (\code{"*"}: the default for entities without a curated list), derived from the tables above at build time \tab \verb{role, role_source, role_evidence, rule_all, rule_conservative, role_inferred, rule_conservative_inferred}; applied by GAMBLR.utils \code{apply_hit_rules()} \cr
    \code{pathways} \tab one row per gene x pathway (LLMPP \code{pathways.tsv}): genes grouped into pathways and modules by function, for pathway figures \tab \verb{pathway, slug, module, position, gene, protein, citekey, pmid, notes} \cr
    \code{pathway_edges} \tab one row per directed edge between genes of a pathway (LLMPP \code{pathway_edges.tsv}); an endpoint that isn't a member of that pathway is a context node (drawn, never counted) \tab \verb{edge_id, pathway, slug, source, target, effect} (activates, inhibits or binds), \verb{mechanism, context_entities} (provenance only), \verb{evidence, citekey, pmid, notes} \cr
+   \code{pathway_references} \tab one row per pathway x review (LLMPP \code{pathway_references.tsv}): the reviews a pathway's membership follows as a whole \tab \verb{slug, scope, citekey, pmid, notes} \cr
    \code{build_info} \tab key/value \tab provenance: \code{source} (LLMPP resources/curated), \code{source_version}, \code{built_at}, \code{builder} \cr
 }
 
