@@ -17,9 +17,11 @@
 #   * Each gene's supporting study (citekey, pmid) and the study behind its
 #     curated mutation effect (effect_citekey, effect_pmid) are columns, and the
 #     `citations` table (from misc/citations_details.tsv) gives every supporting
-#     study's full reference. Citekeys are those of LLMPP's morinlab.bib. The
-#     build stops if a gene row cites a study with no citation row, or gives a
-#     PMID that contradicts it.
+#     study's full reference. Citekeys are those of the maintained bibliography in
+#     the Lymphopedia site repository (morinlab.bib + extra_references.bib; set
+#     LYMPHOPEDIA_BIB_DIR if it isn't ~/git/lymphopedia-site). The build stops if
+#     a gene row cites a study with no citation row, or gives a PMID that
+#     contradicts it, and warns about citekeys missing from that bibliography.
 
 suppressMessages({
   library(dplyr)
@@ -251,7 +253,7 @@ gene_evidence <- if (file.exists(ev_file)) {
 } else tibble(gene = character(0), entity = character(0), citekey = character(0), pmid = character(0),
               role = character(0), evidence = character(0), note = character(0), source_version = character(0))
 stopifnot(!anyNA(gene_evidence$gene), !anyNA(gene_evidence$citekey),
-          all(gene_evidence$role %in% c("supporting", "functional", "contested")),
+          all(gene_evidence$role %in% c("supporting", "functional", "contested", "against")),
           all(gene_evidence$evidence %in% c("genome", "exome", "panel", "ctDNA", "functional", "other")),
           all(is.na(gene_evidence$pmid) | grepl("^[0-9]+$", gene_evidence$pmid)),
           !anyDuplicated(gene_evidence[, c("gene", "entity", "citekey", "role")]))
@@ -353,6 +355,39 @@ pathway_references <- if (file.exists(pr_file)) {
 stopifnot(all(pathway_references$slug %in% pathways$slug),   # every reference belongs to a curated pathway
           !anyNA(pathway_references$pmid), all(grepl("^[0-9]+$", pathway_references$pmid)),
           !anyDuplicated(pathway_references[, c("slug", "pmid")]))
+
+# --- citekeys vs the maintained bibliography (Lymphopedia site repo: morinlab.bib + extra_references.bib) ---------
+# Warns only: a citekey missing from the bibliography won't resolve on the site. Skipped if the bib files aren't found.
+bib_dir <- Sys.getenv("LYMPHOPEDIA_BIB_DIR", path.expand("~/git/lymphopedia-site"))
+bib_files <- file.path(bib_dir, c("morinlab.bib", "extra_references.bib"))
+if (all(file.exists(bib_files))) {
+  bib_keys <- unlist(lapply(bib_files, function(f)
+    sub("^@[A-Za-z]+\\{([^,]+),.*$", "\\1", grep("^@[A-Za-z]+\\{", readLines(f, encoding = "UTF-8", warn = FALSE), value = TRUE))))
+  split_keys <- function(x) { x <- unlist(strsplit(na.omit(as.character(x)), "[;,]")); x <- trimws(x); x[x != "" & x != "NA"] }
+  confirmers <- vapply(gene_entity$extra, function(x) if (is.na(x)) NA_character_ else
+    { v <- jsonlite::fromJSON(x)$Additional_Support; if (is.null(v)) NA_character_ else as.character(v) }, character(1))
+  caveat_raw <- suppressWarnings(read_tsv(file.path(curated_dir, "misc", "citations_details.tsv"),
+                                          col_types = cols(.default = "c"), name_repair = "unique_quiet"))
+  caveat_text <- if ("caveat" %in% names(caveat_raw)) na.omit(caveat_raw$caveat) else character(0)
+  caveat_keys <- unique(unlist(regmatches(caveat_text, gregexpr("(?<=@)[A-Za-z0-9_:-]+", caveat_text, perl = TRUE))))
+  used <- list(
+    `gene lists`          = c(gene_entity$citekey, gene_entity$effect_citekey, confirmers),
+    `citations_details`   = citations$citekey,
+    `caveats`             = caveat_keys,
+    `gene_evidence`       = gene_evidence$citekey,
+    `cn_drivers`          = cn_drivers$citekey,
+    `sv_drivers`          = sv_drivers$citekey,
+    `pathways`            = pathways$citekey,
+    `pathway_edges`       = pathway_edges$citekey,
+    `pathway_references`  = pathway_references$citekey)
+  for (src in names(used)) {
+    missing_bib <- setdiff(unique(split_keys(used[[src]])), bib_keys)
+    if (length(missing_bib)) message(src, " citekeys missing from the maintained bibliography (", bib_dir, "): ",
+                                     paste(sort(missing_bib), collapse = ", "))
+  }
+  uncited <- setdiff(caveat_keys, citations$citekey)
+  if (length(uncited)) message("citekeys cited in caveats with no citations_details.tsv row: ", paste(uncited, collapse = ", "))
+} else message("Maintained bibliography not found in ", bib_dir, "; citekeys not checked against it (set LYMPHOPEDIA_BIB_DIR)")
 
 # --- dN/dS: GAMBL's dNdScv results (hg38 run), collected by data-raw/dndscv_results.R into inst/extdata ----------------
 # dndscv: one row per gene model x pathology (gene = current symbol, gene_name = dNdScv's model name; entity = this
