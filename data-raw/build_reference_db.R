@@ -242,6 +242,7 @@ if (length(uncited)) message("cn_drivers.tsv citekeys with no citations row (add
 
 # --- gene evidence: studies bearing on a listed gene beyond its first report and confirmation (LLMPP
 # resources/curated/gene_evidence.tsv; one row per gene x entity x study x role, rules in its Readme). Doesn't set tiers.
+# Checked here so a bad row fails the build, but not written to the database: it stays an LLMPP-only record.
 ev_file <- file.path(curated_dir, "gene_evidence.tsv")
 gene_evidence <- if (file.exists(ev_file)) {
   suppressWarnings(read_tsv(ev_file, col_types = cols(.default = "c"), comment = "#")) |>
@@ -466,7 +467,6 @@ on.exit(dbDisconnect(con))
 dbWriteTable(con, "gene_entity", as.data.frame(gene_entity), overwrite = TRUE)
 dbWriteTable(con, "ashm_regions", as.data.frame(ashm_regions), overwrite = TRUE)
 dbWriteTable(con, "citations", as.data.frame(citations), overwrite = TRUE)
-dbWriteTable(con, "gene_evidence", as.data.frame(gene_evidence), overwrite = TRUE)
 dbWriteTable(con, "classifier_genes", as.data.frame(classifier_genes), overwrite = TRUE)
 dbWriteTable(con, "gene_biotypes", as.data.frame(gene_biotypes), overwrite = TRUE)
 dbWriteTable(con, "featured_genes", as.data.frame(featured_genes), overwrite = TRUE)
@@ -489,7 +489,6 @@ dbWriteTable(con, "build_info", data.frame(
 dbExecute(con, "CREATE INDEX idx_ge_gene ON gene_entity(gene)")
 dbExecute(con, "CREATE INDEX idx_ge_entity ON gene_entity(entity)")
 dbExecute(con, "CREATE INDEX idx_ge_tier ON gene_entity(tier)")
-dbExecute(con, "CREATE INDEX idx_gev_gene ON gene_evidence(gene)")
 dbExecute(con, "CREATE INDEX idx_ashm_gene ON ashm_regions(gene)")
 dbExecute(con, "CREATE INDEX idx_cn_gene ON cn_drivers(gene)")
 dbExecute(con, "CREATE INDEX idx_sv_gene ON sv_drivers(gene)")
@@ -501,9 +500,9 @@ dbExecute(con, "CREATE UNIQUE INDEX idx_cite_key ON citations(citekey)")
 dbExecute(con, "CREATE INDEX idx_classifier_gene ON classifier_genes(gene)")
 dbExecute(con, "CREATE UNIQUE INDEX idx_biotype_gene ON gene_biotypes(gene)")
 
-cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  gene_evidence: %d rows\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  hit_rules   : %d rows (max_tier 1: %d)\n  pathways    : %d genes in %d pathways (%d edges, %d references)\n  version     : %s\n",
+cat(sprintf("Wrote %s\n  gene_entity : %d rows (%d genes, %d entities; %d PMIDs filled from citations)\n  citations   : %d studies\n  ashm_regions: %d rows\n  classifiers : %d gene features (%d genes)\n  hit_rules   : %d rows (max_tier 1: %d)\n  pathways    : %d genes in %d pathways (%d edges, %d references)\n  version     : %s\n",
             out_db, nrow(gene_entity), dplyr::n_distinct(gene_entity$gene),
-            dplyr::n_distinct(gene_entity$entity), n_filled, nrow(citations), nrow(gene_evidence),
+            dplyr::n_distinct(gene_entity$entity), n_filled, nrow(citations),
             nrow(ashm_regions), nrow(classifier_genes), dplyr::n_distinct(classifier_genes$gene),
             nrow(hit_rules), sum(hit_rules$max_tier == 1), nrow(pathways), dplyr::n_distinct(pathways$slug), nrow(pathway_edges),
             nrow(pathway_references), llmpp_version))
