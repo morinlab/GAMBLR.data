@@ -90,7 +90,8 @@ get_gene_evidence <- function(genes = NULL,
         ge <- dplyr::filter(ge, gene %in% !!genes)
     }
     if (!is.null(entities)) {
-        ge <- dplyr::filter(ge, entity %in% !!toupper(entities))
+        # entity names match case-insensitively ("chl" and "CHL" both mean "cHL")
+        ge <- dplyr::filter(ge, toupper(entity) %in% !!toupper(entities))
     }
     cites <- dplyr::tbl(con, "citations") %>%
         dplyr::select(citekey, citation)

@@ -78,13 +78,14 @@ get_genes <- function(
     }
 
     con <- gambl_reference_db()
-    entities_u <- toupper(entities)
 
     available <- dplyr::tbl(con, "gene_entity") %>%
         dplyr::distinct(entity) %>%
         dplyr::pull(entity)
 
-    missing_sets <- setdiff(entities_u, available)
+    # match entity names case-insensitively ("chl" and "CHL" both mean "cHL")
+    entities_u <- available[match(toupper(entities), toupper(available))]
+    missing_sets <- entities[is.na(entities_u)]
     if (length(missing_sets) > 0) {
         warning(
             paste(
@@ -93,8 +94,8 @@ get_genes <- function(
                 "is not available and will not be returned."
             )
         )
-        entities_u <- intersect(entities_u, available)
     }
+    entities_u <- unique(entities_u[!is.na(entities_u)])
 
     dat <- dplyr::tbl(con, "gene_entity") %>%
         dplyr::filter(entity %in% entities_u, tier %in% keep_tiers) %>%
