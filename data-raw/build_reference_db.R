@@ -335,7 +335,7 @@ pathway_edges <- if (file.exists(pe_file)) {
 stopifnot(!anyNA(pathway_edges$edge_id), !anyDuplicated(pathway_edges$edge_id),
           !anyNA(pathway_edges$slug),   # every edge belongs to a curated pathway
           !anyNA(pathway_edges$source), !anyNA(pathway_edges$target),
-          all(pathway_edges$effect %in% c("activates", "inhibits", "binds")),
+          all(pathway_edges$effect %in% c("activates", "inhibits", "binds", "required for")),
           all(is.na(pathway_edges$pmid) | grepl("^[0-9]+(;[0-9]+)*$", pathway_edges$pmid)))
 pe_member <- paste(pathway_edges$slug, pathway_edges$source) %in% paste(pathways$slug, pathways$gene) |
   paste(pathway_edges$slug, pathway_edges$target) %in% paste(pathways$slug, pathways$gene)
