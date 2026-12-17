@@ -1,49 +1,54 @@
 name: GAMBLR.data build check
 
+# Replaces the setup-miniconda@v2 version, which now fails in its first step:
+# "No installed conda 'base' environment found" (it relied on a conda that GitHub's
+# ubuntu-latest runners no longer ship). Dependencies now come only from conda-forge;
+# the package is built and checked with plain R CMD build / R CMD check.
+
 on:
   pull_request:
     branches: [master]
-
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash -el {0}
-    env:
-      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      R_KEEP_PKG_SOURCE: yes
 
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v3
+      - name: Check out code
+        uses: actions/checkout@v4
 
-    - name: Setup Conda
-      uses: actions/setup-python@v2
-      with:
-        python-version: 3.11
+      - name: Create the conda environment
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: gamblr-data
+          create-args: >-
+            -c conda-forge
+            r-base=4.5
+            r-dbi r-dbplyr r-dplyr r-ggplot2 r-rlang r-rsqlite r-tidyr
+            r-testthat r-piggyback
+          cache-environment: true
 
-    - name: Create conda environment
-      uses: conda-incubator/setup-miniconda@v2
-      with:
-        activate-environment: r
-        channels: anaconda,conda-forge,defaults
-        python-version: 3.11
-        auto-activate-base: false
-        environment-file: envs/r.yaml
+      - name: Build package
+        run: R CMD build --no-build-vignettes .
 
-    - name: Build package
-      run:
-        Rscript -e "devtools::install()"
+      - name: Check package
+        run: |
+          R CMD check --no-manual --no-examples --no-build-vignettes GAMBLR.data_*.tar.gz || true
+          cat GAMBLR.data.Rcheck/00check.log
+          # Fail on ERROR or WARNING, as devtools::check() did; NOTEs are allowed
+          if grep -qE "^\* .*\.\.\. (ERROR|WARNING)" GAMBLR.data.Rcheck/00check.log; then
+            echo "::error::R CMD check reported an ERROR or WARNING (see log above)"
+            exit 1
+          fi
 
-    - name: Check package
-      run:
-        Rscript -e "devtools::check(vignettes = FALSE, args = '--no-examples')"
-
-    - name: Upload check results
-      if: failure()
-      uses: actions/upload-artifact@main
-      with:
-        name: ${{ runner.os }}-r${{ matrix.config.r }}-results
-        path: check
+      - name: Upload check results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GAMBLR.data-check
+          path: GAMBLR.data.Rcheck
