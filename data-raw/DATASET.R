@@ -573,6 +573,49 @@ gencode_to_symbol <- system.file(
     read_tsv()
 usethis::use_data(gencode_to_symbol, overwrite = TRUE)
 
+# Gene identifier maps, flattened out of org.Hs.eg.db so that nothing needs that
+# package at run time -- it is a build-time requirement of this script only,
+# against a 456 MB recursive dependency tree for the live lookup. Served by
+# get_gene_aliases() and used by GAMBLR.utils::lookup_gene_ids().
+#
+# Two objects, one per org.Hs.eg.db relation, deliberately NOT merged into one.
+# ALIAS2EG and SYMBOL are different relations: about 0.4% of current symbols are
+# also an alias of a different gene (RPS12 is an alias of MRPS12, LRP10 of LRP4,
+# TRPM2 of CLU). Collapsing them into a single table with a unique alias column
+# resolves those symbols to the wrong gene, or drops them, depending on which
+# column you key on. Kept separate, each reproduces mapIds() exactly.
+#
+# Every alias pair is kept, in toTable()'s own row order, so that a match() on
+# alias_symbol is mapIds(multiVals = "first") with no dedup needed.
+if (!requireNamespace("org.Hs.eg.db", quietly = TRUE) ||
+    !requireNamespace("AnnotationDbi", quietly = TRUE)) {
+  stop("Building the gene identifier maps needs org.Hs.eg.db and AnnotationDbi.\n",
+       '  BiocManager::install(c("AnnotationDbi", "org.Hs.eg.db"))\n',
+       "  or: mamba install -c bioconda bioconductor-org.hs.eg.db",
+       call. = FALSE)
+}
+gene_aliases <- local({
+  al <- AnnotationDbi::toTable(org.Hs.eg.db::org.Hs.egALIAS2EG)
+  data.frame(alias_symbol = al$alias_symbol,
+             entrez_id    = as.integer(al$gene_id),
+             stringsAsFactors = FALSE)
+})
+gene_symbols <- local({
+  sy <- AnnotationDbi::toTable(org.Hs.eg.db::org.Hs.egSYMBOL)
+  data.frame(entrez_id = as.integer(sy$gene_id),
+             symbol    = sy$symbol,
+             stringsAsFactors = FALSE)
+})
+# entrez_id is unique; symbol is not quite -- 17 symbols are shared by more than
+# one Entrez id (DEL11P13 and other deletion-syndrome entries, plus HBD, MMD2,
+# RNR1). match() on symbol takes the first row, as mapIds(multiVals = "first")
+# does, so the shared ones resolve identically either way.
+stopifnot(!anyDuplicated(gene_symbols$entrez_id))
+message("gene_aliases: ", nrow(gene_aliases), " alias pairs; ",
+        "gene_symbols: ", nrow(gene_symbols), " Entrez ids")
+usethis::use_data(gene_aliases, overwrite = TRUE, compress = "xz")
+usethis::use_data(gene_symbols, overwrite = TRUE, compress = "xz")
+
 # BED panel of adaptive sampling targets
 grch37_adaptive_sampling_targets = system.file("extdata","adaptive_sampling_targets.grch37.bed",package="GAMBLR.data") %>%
   read_tsv()

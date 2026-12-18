@@ -1088,6 +1088,53 @@
 #' @keywords internal
 "gencode_to_symbol"
 
+#' Gene alias to Entrez id map
+#'
+#' Every alias, retired and current gene symbol paired with its Entrez id,
+#' flattened out of org.Hs.eg.db's ALIAS2EG relation when the package data is
+#' built so that resolving a symbol needs no annotation package at run time.
+#' Served by [get_gene_aliases()] and used by [GAMBLR.utils::lookup_gene_ids()].
+#'
+#' Pairs are kept in the order org.Hs.eg.db returns them and are not
+#' deduplicated, so the first row matching an alias is the one
+#' `AnnotationDbi::mapIds(multiVals = "first")` would give. `alias_symbol` is
+#' therefore not unique: an alias can name more than one gene.
+#'
+#' Deliberately separate from [gene_symbols]. The two mirror different
+#' org.Hs.eg.db relations, and about 0.4% of current symbols are also an alias of
+#' a different gene (`RPS12` is an alias of MRPS12, `LRP10` of LRP4, `TRPM2` of
+#' CLU), so merging them into one table resolves those to the wrong gene.
+#'
+#' @format ## `gene_aliases`
+#' A data frame with 264810 rows and 2 columns
+#' \describe{
+#'   \item{alias_symbol}{Alias, retired or current gene symbol. Not unique.}
+#'   \item{entrez_id}{Entrez gene id, as an integer.}
+#' }
+#' @keywords internal
+"gene_aliases"
+
+#' Entrez id to current symbol map
+#'
+#' Each Entrez gene id with its current HGNC symbol, from org.Hs.eg.db's SYMBOL
+#' relation, taken when the package data is built. Answers Entrez to symbol and,
+#' matched the other way, symbol to Entrez. Used by
+#' [GAMBLR.utils::lookup_gene_ids()] and joined in by [get_gene_aliases()].
+#'
+#' `entrez_id` is unique. `symbol` very nearly is: 17 symbols are shared by more
+#' than one Entrez id, mostly deletion-syndrome entries such as `DEL11P13`, plus
+#' `HBD`, `MMD2` and `RNR1`. Matching on symbol takes the first, as
+#' `AnnotationDbi::mapIds(multiVals = "first")` does.
+#'
+#' @format ## `gene_symbols`
+#' A data frame with 191179 rows and 2 columns
+#' \describe{
+#'   \item{entrez_id}{Entrez gene id, as an integer. Unique.}
+#'   \item{symbol}{Current HGNC symbol.}
+#' }
+#' @keywords internal
+"gene_symbols"
+
 #' miRNAs target locations in grch37 genome build.
 #'
 #' A data frame with the coordinates of miRNA targets relative to the grch37 genome build.
