@@ -1,0 +1,37 @@
+# Conda environment for GAMBLR.data: what DESCRIPTION declares, nothing more.
+#
+#     micromamba env create -f envs/gamblr_data.yaml
+#
+# Conda cannot read DESCRIPTION, so this list is written by hand and the two can
+# drift apart. .github/scripts/check_env_deps.R compares them and the build
+# check runs it, so adding a dependency without adding it here fails CI rather
+# than surfacing later as "Package suggested but not available".
+#
+# For the whole GAMBLR stack rather than this one package, use GAMBLR.open's
+# envs/gamblr_collective.yaml.
+
+name: gamblr-data
+
+channels:
+  - conda-forge
+  - bioconda
+
+dependencies:
+  - r-base=4.5
+
+  # Imports
+  - r-dbi
+  - r-dbplyr
+  - r-dplyr
+  - r-rlang
+  - r-rsqlite
+  - r-tidyr
+
+  # Suggests. Each degrades one function rather than gating the install, but
+  # all four belong in a working environment: piggyback is the only route to
+  # the bundled mutation database, seqminer reads the tabix-indexed expression
+  # file, ggplot2 draws the colour overviews, and testthat runs the tests.
+  - r-ggplot2
+  - r-piggyback
+  - r-seqminer
+  - r-testthat

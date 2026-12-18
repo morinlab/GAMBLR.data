@@ -1,9 +1,18 @@
 name: GAMBLR.data build check
 
-# Replaces the setup-miniconda@v2 version, which now fails in its first step:
-# "No installed conda 'base' environment found" (it relied on a conda that GitHub's
-# ubuntu-latest runners no longer ship). Dependencies now come only from conda-forge;
-# the package is built and checked with plain R CMD build / R CMD check.
+# Two jobs, because they answer different questions and neither answers both.
+#
+# build       installs from conda-forge using envs/gamblr_data.yaml, proving
+#             the environment file users install from still solves.
+# plain-linux installs from CRAN on a stock Ubuntu runner, reading DESCRIPTION
+#             itself, proving the declared dependencies are complete and that
+#             the system libraries they need are available outside a conda env
+#             (conda vendors its own zlib/icu/openssl, so the conda job can
+#             never tell us that).
+#
+# The conda job replaced an older setup-miniconda@v2 one, which failed in its
+# first step: "No installed conda 'base' environment found" (it relied on a
+# conda that GitHub's ubuntu-latest runners no longer ship).
 
 on:
   pull_request:
@@ -12,6 +21,7 @@ on:
 
 jobs:
   build:
+    name: conda-forge
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -25,13 +35,11 @@ jobs:
       - name: Create the conda environment
         uses: mamba-org/setup-micromamba@v2
         with:
-          environment-name: gamblr-data
-          create-args: >-
-            -c conda-forge -c bioconda
-            r-base=4.5
-            r-dbi r-dbplyr r-dplyr r-rlang r-rsqlite r-tidyr
-            r-ggplot2 r-piggyback r-seqminer r-testthat
+          environment-file: envs/gamblr_data.yaml
           cache-environment: true
+
+      - name: Check the environment still matches DESCRIPTION
+        run: Rscript .github/scripts/check_env_deps.R
 
       - name: Build package
         run: R CMD build --no-build-vignettes .
@@ -50,6 +58,33 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: GAMBLR.data-check
+          name: GAMBLR.data-check-conda
           path: GAMBLR.data.Rcheck
 
+  plain-linux:
+    name: CRAN on stock Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      # Reads DESCRIPTION, apt-installs the system libraries pak resolves from
+      # it, and installs Imports and Suggests alike. There is no second list
+      # here to keep in step with the package.
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          args: 'c("--no-manual", "--no-examples", "--no-build-vignettes")'
+          error-on: '"warning"'
+          upload-snapshots: true
