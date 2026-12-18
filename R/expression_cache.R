@@ -4,8 +4,7 @@
 #' values) for the RNA samples linked to the DNA samples in
 #' [gambl_mutations_db()], served on demand: the first time a gene is
 #' requested, only that gene's line is read from the expression file (a
-#' tabix-indexed file, read with an HTTP range request when it is remote) and
-#' stored in a local cache; later requests for it are answered from the cache.
+#' tabix-indexed file) and stored in a local cache; later requests for it are answered from the cache.
 #' Nothing else is downloaded except three small tables (samples, genes and
 #' build information).
 #'
@@ -18,9 +17,9 @@
 #' in `tools::R_user_dir("GAMBLR.data", "cache")`; it is cleared
 #' automatically when the source's build changes, and by
 #' [purge_expression_cache()]. Reading the expression file needs the
-#' Bioconductor packages Rsamtools, GenomicRanges and IRanges, which are only
-#' required on a cache miss: genes already cached, and the three small tables,
-#' are served without them.
+#' seqminer package (CRAN, with no dependencies of its own), and only on a
+#' cache miss: genes already cached, and the three small tables, are served
+#' without it.
 #'
 #' The source can be a local folder, e.g.
 #' `options(GAMBLR.data.expression_source = "~/gambl_expression")`. To turn
@@ -217,22 +216,19 @@ expression_small_table <- function(which) {
 
 # Read the genes' lines from the tabix-indexed file: one row per gene and sample (NULL if none)
 read_expression_genes <- function(ids, genes) {
-  need <- c("Rsamtools", "GenomicRanges", "IRanges")
-  missing <- need[!vapply(need, requireNamespace, logical(1), quietly = TRUE)]
-  if (length(missing) > 0) {
-    stop("Fetching expression needs the Bioconductor package(s) ",
-         paste(missing, collapse = ", "), ": BiocManager::install(c(",
-         paste0('"', missing, '"', collapse = ", "), "))", call. = FALSE)
+  if (!requireNamespace("seqminer", quietly = TRUE)) {
+    stop("Fetching expression needs the seqminer package: install.packages(\"seqminer\")", call. = FALSE)
   }
   f <- expression_file("gambl_expression.tsv.bgz")
-  tf <- Rsamtools::TabixFile(f, index = paste0(f, ".tbi"))
-  header <- sub("^#", "", strsplit(Rsamtools::headerTabix(tf)$header[1], "\t")[[1]])
+  header <- sub("^#", "", strsplit(seqminer::tabix.read.header(f)$header[1], "\t")[[1]])
   samples <- header[-(1:5)]
   g <- genes[match(ids, genes$ensembl_gene_id), , drop = FALSE]
+  # an id the gene index doesn't know has no region to ask for
+  g <- g[!is.na(g$chrom) & !is.na(g$start) & !is.na(g$end), , drop = FALSE]
+  if (nrow(g) == 0) return(NULL)
   if (length(ids) > 5) message("Fetching expression for ", length(ids), " genes",
                                 if (expression_cache_enabled()) " (cached afterwards)" else "")
-  regions <- GenomicRanges::GRanges(g$chrom, IRanges::IRanges(g$start, g$end))
-  lines <- unlist(Rsamtools::scanTabix(tf, param = regions), use.names = FALSE)
+  lines <- seqminer::tabix.read(f, paste0(g$chrom, ":", g$start, "-", g$end))
   fields <- strsplit(unique(lines), "\t", fixed = TRUE)
   fields <- fields[vapply(fields, function(x) x[4] %in% ids, logical(1))]
   do.call(rbind, lapply(fields, function(x) {

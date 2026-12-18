@@ -33,15 +33,13 @@ Imports:
     DBI,
     dbplyr,
     dplyr,
-    ggplot2,
     rlang,
     RSQLite,
     tidyr
 LazyDataCompression: xz
 Suggests:
-    GenomicRanges,
-    IRanges,
+    ggplot2,
     piggyback,
-    Rsamtools,
+    seqminer,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3

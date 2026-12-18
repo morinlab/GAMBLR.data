@@ -53,8 +53,7 @@ GAMBL's RNA-seq expression (DESeq2 variance-stabilised
 values) for the RNA samples linked to the DNA samples in
 \code{\link[=gambl_mutations_db]{gambl_mutations_db()}}, served on demand: the first time a gene is
 requested, only that gene's line is read from the expression file (a
-tabix-indexed file, read with an HTTP range request when it is remote) and
-stored in a local cache; later requests for it are answered from the cache.
+tabix-indexed file) and stored in a local cache; later requests for it are answered from the cache.
 Nothing else is downloaded except three small tables (samples, genes and
 build information).
 }
@@ -68,9 +67,9 @@ The source is a folder or URL prefix holding
 in \code{tools::R_user_dir("GAMBLR.data", "cache")}; it is cleared
 automatically when the source's build changes, and by
 \code{\link[=purge_expression_cache]{purge_expression_cache()}}. Reading the expression file needs the
-Bioconductor packages Rsamtools, GenomicRanges and IRanges, which are only
-required on a cache miss: genes already cached, and the three small tables,
-are served without them.
+seqminer package (CRAN, with no dependencies of its own), and only on a
+cache miss: genes already cached, and the three small tables, are served
+without it.
 
 The source can be a local folder, e.g.
 \code{options(GAMBLR.data.expression_source = "~/gambl_expression")}. To turn
