@@ -29,9 +29,8 @@ jobs:
           create-args: >-
             -c conda-forge -c bioconda
             r-base=4.5
-            r-dbi r-dbplyr r-dplyr r-ggplot2 r-rlang r-rsqlite r-tidyr
-            r-testthat r-piggyback
-            bioconductor-genomicranges bioconductor-iranges bioconductor-rsamtools
+            r-dbi r-dbplyr r-dplyr r-rlang r-rsqlite r-tidyr
+            r-ggplot2 r-piggyback r-seqminer r-testthat
           cache-environment: true
 
       - name: Build package
