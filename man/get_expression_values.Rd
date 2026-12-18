@@ -68,7 +68,9 @@ The source is a folder or URL prefix holding
 in \code{tools::R_user_dir("GAMBLR.data", "cache")}; it is cleared
 automatically when the source's build changes, and by
 \code{\link[=purge_expression_cache]{purge_expression_cache()}}. Reading the expression file needs the
-Bioconductor package Rsamtools.
+Bioconductor packages Rsamtools, GenomicRanges and IRanges, which are only
+required on a cache miss: genes already cached, and the three small tables,
+are served without them.
 
 The source can be a local folder, e.g.
 \code{options(GAMBLR.data.expression_source = "~/gambl_expression")}. To turn

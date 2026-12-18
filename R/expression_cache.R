@@ -18,7 +18,9 @@
 #' in `tools::R_user_dir("GAMBLR.data", "cache")`; it is cleared
 #' automatically when the source's build changes, and by
 #' [purge_expression_cache()]. Reading the expression file needs the
-#' Bioconductor package Rsamtools.
+#' Bioconductor packages Rsamtools, GenomicRanges and IRanges, which are only
+#' required on a cache miss: genes already cached, and the three small tables,
+#' are served without them.
 #'
 #' The source can be a local folder, e.g.
 #' `options(GAMBLR.data.expression_source = "~/gambl_expression")`. To turn
@@ -215,8 +217,12 @@ expression_small_table <- function(which) {
 
 # Read the genes' lines from the tabix-indexed file: one row per gene and sample (NULL if none)
 read_expression_genes <- function(ids, genes) {
-  if (!requireNamespace("Rsamtools", quietly = TRUE)) {
-    stop("Fetching expression needs the Bioconductor package Rsamtools: BiocManager::install(\"Rsamtools\")", call. = FALSE)
+  need <- c("Rsamtools", "GenomicRanges", "IRanges")
+  missing <- need[!vapply(need, requireNamespace, logical(1), quietly = TRUE)]
+  if (length(missing) > 0) {
+    stop("Fetching expression needs the Bioconductor package(s) ",
+         paste(missing, collapse = ", "), ": BiocManager::install(c(",
+         paste0('"', missing, '"', collapse = ", "), "))", call. = FALSE)
   }
   f <- expression_file("gambl_expression.tsv.bgz")
   tf <- Rsamtools::TabixFile(f, index = paste0(f, ".tbi"))
