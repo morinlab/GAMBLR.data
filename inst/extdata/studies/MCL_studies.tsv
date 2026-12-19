@@ -1,0 +1,194 @@
+# MCL samples by study, from the gambl repo's data/metadata/deposit_info/full_deposit_info.tsv (2026-11-28):
+# Pararajalingam = deposited with PMID 32160292, Nadeu = PMID 32584970, GAMBL unpublished = the other
+# MCL_Morin / MCL_Morin-exomes samples (BC Cancer). Read by data-raw/assemble_bundled_data.R.
+sample_id	seq_type	study
+01-11817T	genome	GAMBL unpublished
+01-11976T	genome	GAMBL unpublished
+01-17074T	genome	GAMBL unpublished
+01-17618T	genome	GAMBL unpublished
+01-18203T	genome	GAMBL unpublished
+01-20985T	genome	GAMBL unpublished
+01-23974T	genome	GAMBL unpublished
+01-26545T	genome	GAMBL unpublished
+01-26790T	genome	GAMBL unpublished
+03-10911T	genome	GAMBL unpublished
+03-13711T	genome	GAMBL unpublished
+03-16786T	genome	GAMBL unpublished
+05-13982T	genome	GAMBL unpublished
+05-18796T	genome	GAMBL unpublished
+05-20551T	genome	GAMBL unpublished
+06-19179T	genome	GAMBL unpublished
+06-23090T	genome	GAMBL unpublished
+06-32123T	genome	GAMBL unpublished
+07-28085T	genome	GAMBL unpublished
+07-40082T	genome	GAMBL unpublished
+08-14802T	genome	GAMBL unpublished
+08-19397T	genome	GAMBL unpublished
+08-20595T	genome	GAMBL unpublished
+08-21469T	genome	GAMBL unpublished
+10-20030T	genome	GAMBL unpublished
+10-26934T	genome	GAMBL unpublished
+11-10748T	genome	GAMBL unpublished
+11-37681T	genome	GAMBL unpublished
+12-10626T	genome	GAMBL unpublished
+12-22919T	genome	GAMBL unpublished
+12-31199T	genome	GAMBL unpublished
+13-10635T	genome	GAMBL unpublished
+13-16045T	genome	GAMBL unpublished
+13-23686T	genome	GAMBL unpublished
+13-25425T	genome	GAMBL unpublished
+13-32258T	genome	GAMBL unpublished
+13-40670T	genome	GAMBL unpublished
+13-41851T	genome	GAMBL unpublished
+14-10204T	genome	GAMBL unpublished
+14-14943T	genome	GAMBL unpublished
+14-40961T	genome	GAMBL unpublished
+15-12343T	genome	GAMBL unpublished
+15-19582T	genome	GAMBL unpublished
+15-29996T	genome	GAMBL unpublished
+15-31168T	genome	GAMBL unpublished
+16-11370T	genome	GAMBL unpublished
+16-14697T	genome	GAMBL unpublished
+16-15071T	genome	GAMBL unpublished
+16-15217T	genome	GAMBL unpublished
+16-30862T	genome	GAMBL unpublished
+16-44147T	genome	GAMBL unpublished
+17-20492T	genome	GAMBL unpublished
+17-26580T	genome	GAMBL unpublished
+17-27977T	genome	GAMBL unpublished
+17-44752T	genome	GAMBL unpublished
+18-13382T	genome	GAMBL unpublished
+18-17144T	genome	GAMBL unpublished
+18-19466T	genome	GAMBL unpublished
+18-20268T	genome	GAMBL unpublished
+18-25398T	genome	GAMBL unpublished
+18-34901T	genome	GAMBL unpublished
+18-36141T	genome	GAMBL unpublished
+19-16545T	genome	GAMBL unpublished
+69-50966T	genome	GAMBL unpublished
+77-56018T	genome	GAMBL unpublished
+78-54472T	genome	GAMBL unpublished
+93-53574T	genome	GAMBL unpublished
+94-13463T	genome	GAMBL unpublished
+97-17126T	genome	GAMBL unpublished
+1064-01-1TD	genome	Nadeu
+1182-01-03TD	genome	Nadeu
+1227-02-02TD	genome	Nadeu
+1242-02-01BD	genome	Nadeu
+1296-01-03TD	genome	Nadeu
+1318-02-04BD	genome	Nadeu
+1321-01-01TD	genome	Nadeu
+1335-01-03TD	genome	Nadeu
+1336-01-04TD	genome	Nadeu
+1337-01-04TD	genome	Nadeu
+1347-01-02TD	genome	Nadeu
+1359-01-3TD	genome	Nadeu
+1391-01-1TD	genome	Nadeu
+1412-01-02TD	genome	Nadeu
+1415-02-03TD	genome	Nadeu
+1436-01-1TD	genome	Nadeu
+1451-01-02TD	genome	Nadeu
+1488-02-01TD	genome	Nadeu
+1493-01-03TD	genome	Nadeu
+1502-01-04TD	genome	Nadeu
+1541-01-3TD	genome	Nadeu
+1544-01-03TD	genome	Nadeu
+1586-01-03TD	genome	Nadeu
+1595-02-01TD	genome	Nadeu
+1598-01-01TD	genome	Nadeu
+1604-03-01BD	genome	Nadeu
+1606-01-04TD	genome	Nadeu
+1607-01-01TD	genome	Nadeu
+1623-03-01BD	genome	Nadeu
+1636-01-01TD	genome	Nadeu
+1643-01-04TD	genome	Nadeu
+1649-01-03TD	genome	Nadeu
+1654-01-02TD	genome	Nadeu
+1664-03-01BD	genome	Nadeu
+1674-01-01TD	genome	Nadeu
+1683-03-01BD	genome	Nadeu
+1705-01-02TD	genome	Nadeu
+1714-01-03TD	genome	Nadeu
+1726-01-01TD	genome	Nadeu
+1796-01-05TD	genome	Nadeu
+1798-01-01TD	genome	Nadeu
+1800-01-01TD	genome	Nadeu
+1802-01-03TD	genome	Nadeu
+1807-01-01TD	genome	Nadeu
+1813-02-01BD	genome	Nadeu
+1816-01-02TD	genome	Nadeu
+1829-01-02TD	genome	Nadeu
+183-01-02TD	genome	Nadeu
+1887-01-01BD	genome	Nadeu
+1888-01-01BD	genome	Nadeu
+1952-01-01TD	genome	Nadeu
+1963-01-01TD	genome	Nadeu
+2065-01-1BD	genome	Nadeu
+2565-02-04BD	genome	Nadeu
+394-02-2TD	genome	Nadeu
+817-02-02TD	genome	Nadeu
+872-02-01BD	genome	Nadeu
+01-15563T	genome	Pararajalingam
+01-20357T	genome	Pararajalingam
+03-29738T	genome	Pararajalingam
+04-38353T	genome	Pararajalingam
+05-11733T	genome	Pararajalingam
+07-11855T	genome	Pararajalingam
+07-20025T	genome	Pararajalingam
+07-20432T	genome	Pararajalingam
+08-34293T	genome	Pararajalingam
+09-27079T	genome	Pararajalingam
+09-36389T	genome	Pararajalingam
+10-17030T	genome	Pararajalingam
+10-17031T	genome	Pararajalingam
+10-17838T	genome	Pararajalingam
+10-40390T	genome	Pararajalingam
+11-19987T	genome	Pararajalingam
+12-18218T	genome	Pararajalingam
+12-20363T	genome	Pararajalingam
+13-14456T	genome	Pararajalingam
+13-29643T	genome	Pararajalingam
+13-33873T	genome	Pararajalingam
+14-16889T	genome	Pararajalingam
+14-28333T	genome	Pararajalingam
+14-36901T	genome	Pararajalingam
+15-24585T	genome	Pararajalingam
+15-30071T	genome	Pararajalingam
+15-34596T	genome	Pararajalingam
+16-15192T	genome	Pararajalingam
+16-15506T	genome	Pararajalingam
+16-31255T	genome	Pararajalingam
+16-32881T	genome	Pararajalingam
+16-40003T	genome	Pararajalingam
+78-15566T	genome	Pararajalingam
+79-15007T	genome	Pararajalingam
+MCL_Morin_B-01660T	capture	Pararajalingam
+MCL_Morin_B-01825T	capture	Pararajalingam
+MCL_Morin_B-04510T	capture	Pararajalingam
+MCL_Morin_D-02482T	capture	Pararajalingam
+MCL_Morin_MCL-109T	capture	Pararajalingam
+MCL_Morin_MCL-38T1	capture	Pararajalingam
+MCL_Morin_MCL-46T	capture	Pararajalingam
+MCL_Morin_MCL-47T	capture	Pararajalingam
+MCL_Morin_PT-1070T2	capture	Pararajalingam
+MCL_Morin_PT-11T1	capture	Pararajalingam
+MCL_Morin_PT-13T1	capture	Pararajalingam
+MCL_Morin_PT-165T1	capture	Pararajalingam
+MCL_Morin_PT-212T1	capture	Pararajalingam
+MCL_Morin_PT-226T1	capture	Pararajalingam
+MCL_Morin_PT-250T1	capture	Pararajalingam
+MCL_Morin_PT-271T1	capture	Pararajalingam
+MCL_Morin_PT-272T2	capture	Pararajalingam
+MCL_Morin_PT-300T1	capture	Pararajalingam
+MCL_Morin_PT-385T1	capture	Pararajalingam
+MCL_Morin_PT-410T1	capture	Pararajalingam
+MCL_Morin_PT-540T1	capture	Pararajalingam
+MCL_Morin_PT-55T2	capture	Pararajalingam
+MCL_Morin_PT-572T1	capture	Pararajalingam
+MCL_Morin_PT-581T1	capture	Pararajalingam
+MCL_Morin_PT-758T2	capture	Pararajalingam
+MCL_Morin_PT-838T1	capture	Pararajalingam
+MCL_Morin_PT-867T2	capture	Pararajalingam
+MCL_Morin_PT-933T2	capture	Pararajalingam
+MCL_Morin_PT-960T1	capture	Pararajalingam
+MCL_Morin_PT-964T1	capture	Pararajalingam

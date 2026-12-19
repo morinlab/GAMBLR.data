@@ -3,3 +3,5 @@
 ^LICENSE\.md$
 ^data-raw$
 ^gambl_mutations\.db$
+^envs$
+^\.github$

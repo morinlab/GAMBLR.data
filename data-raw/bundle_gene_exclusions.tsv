@@ -1,0 +1,5 @@
+# Genes never loaded into the bundle even if an inclusion rule (e.g. GAMBL dNdScv significance) would add them.
+# Reviewed by Ryan; add a reason and date for each.
+gene	reason	date
+FKBP1C	retrocopy of FKBP1A: parent-gene reads can mis-map (flagged in GAMBL dNdScv); not a selection signal	2026-12-06
+TDO2	significant only in the pooled MZL dNdScv (q 0.07; 1 missense, 3 splice), on no curated list; likely artefact	2026-12-06

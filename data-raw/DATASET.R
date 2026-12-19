@@ -46,6 +46,45 @@ generate_data <- function(
     )
 }
 
+# The latest aSHM catalogue comes from LLMPP (resources/curated/aSHM), its single source, so the package can't drift
+# from the curated list that Lymphopedia, GAMBLR.chat and the mutations bundle use. LLMPP_DIR points at a local LLMPP
+# checkout (e.g. to build from unpushed changes); otherwise main on GitHub is used. Columns are renamed to this
+# package's conventions (chr_name, hg19_/hg38_start, hg19_/hg38_end). When the catalogue differs from the version
+# `_latest` points to, it's written as the next version (e.g. 0.7) and `_latest` repointed, so earlier versions are
+# never rewritten; that version's objects then need an entry in R/data.R.
+llmpp_ashm <- function(file) {
+    base <- Sys.getenv("LLMPP_DIR", "")
+    src <- if (nzchar(base)) file.path(base, "resources/curated/aSHM", file) else
+        paste0("https://raw.githubusercontent.com/morinlab/LLMPP/refs/heads/main/resources/curated/aSHM/", file)
+    read.delim(src, colClasses = "character")
+}
+ashm_dir <- "inst/extdata/somatic_hypermutation_locations"
+ashm_new <- list()
+for (b in list(c("GRCh37", "somatic_hypermutation_locations_GRCh37.txt", "hg19"),
+               c("GRCh38", "somatic_hypermutation_locations_hg38.txt", "hg38"))) {
+    x <- llmpp_ashm(b[2])
+    colnames(x)[1:3] <- c("chr_name", paste0(b[3], "_start"), paste0(b[3], "_end"))
+    x[[2]] <- as.integer(x[[2]]); x[[3]] <- as.integer(x[[3]])
+    stopifnot(identical(colnames(x), c("chr_name", paste0(b[3], c("_start", "_end")), "gene", "region", "regulatory_comment")),
+              !anyNA(x[[2]]), !anyNA(x[[3]]), all(x[[3]] > x[[2]]))
+    ashm_new[[b[1]]] <- x
+}
+ashm_current <- Sys.readlink(file.path(ashm_dir, "_latest"))
+ashm_changed <- any(vapply(names(ashm_new), function(b) {
+    old <- read.delim(file.path(ashm_dir, ashm_current, paste0(b, ".tsv")), colClasses = "character")
+    new <- ashm_new[[b]]; new[] <- lapply(new, as.character); new[is.na(new)] <- "NA"; old[is.na(old)] <- "NA"
+    !identical(unname(as.list(old)), unname(as.list(new)))
+}, logical(1)))
+if (ashm_changed) {
+    ashm_next <- sprintf("%.1f", as.numeric(ashm_current) + 0.1)
+    dir.create(file.path(ashm_dir, ashm_next), showWarnings = FALSE)
+    for (b in names(ashm_new)) write_tsv(ashm_new[[b]], file.path(ashm_dir, ashm_next, paste0(b, ".tsv")), na = "NA")
+    unlink(file.path(ashm_dir, "_latest"))
+    file.symlink(ashm_next, file.path(ashm_dir, "_latest"))
+    message("aSHM catalogue changed in LLMPP: written as version ", ashm_next, " (_latest -> ", ashm_next,
+            "); document its objects in R/data.R")
+}
+
 # Coordinate-based data objects
 # All possible names of datasets
 datasets <- c(
@@ -61,13 +100,7 @@ genome_builds <- c(
 # All possible versions
 # This will need to be modified with the release of new data
 versions <- c(
-    "0.0",
-    "0.1",
-    "0.2",
-    "0.3",
-    "0.4",
-    "0.5",
-    "0.6",
+    sort(setdiff(list.files("inst/extdata/somatic_hypermutation_locations"), "_latest")),
     "_latest"
 )
 
@@ -539,6 +572,49 @@ gencode_to_symbol <- system.file(
     ) %>%
     read_tsv()
 usethis::use_data(gencode_to_symbol, overwrite = TRUE)
+
+# Gene identifier maps, flattened out of org.Hs.eg.db so that nothing needs that
+# package at run time -- it is a build-time requirement of this script only,
+# against a 456 MB recursive dependency tree for the live lookup. Served by
+# get_gene_aliases() and used by GAMBLR.utils::lookup_gene_ids().
+#
+# Two objects, one per org.Hs.eg.db relation, deliberately NOT merged into one.
+# ALIAS2EG and SYMBOL are different relations: about 0.4% of current symbols are
+# also an alias of a different gene (RPS12 is an alias of MRPS12, LRP10 of LRP4,
+# TRPM2 of CLU). Collapsing them into a single table with a unique alias column
+# resolves those symbols to the wrong gene, or drops them, depending on which
+# column you key on. Kept separate, each reproduces mapIds() exactly.
+#
+# Every alias pair is kept, in toTable()'s own row order, so that a match() on
+# alias_symbol is mapIds(multiVals = "first") with no dedup needed.
+if (!requireNamespace("org.Hs.eg.db", quietly = TRUE) ||
+    !requireNamespace("AnnotationDbi", quietly = TRUE)) {
+  stop("Building the gene identifier maps needs org.Hs.eg.db and AnnotationDbi.\n",
+       '  BiocManager::install(c("AnnotationDbi", "org.Hs.eg.db"))\n',
+       "  or: mamba install -c bioconda bioconductor-org.hs.eg.db",
+       call. = FALSE)
+}
+gene_aliases <- local({
+  al <- AnnotationDbi::toTable(org.Hs.eg.db::org.Hs.egALIAS2EG)
+  data.frame(alias_symbol = al$alias_symbol,
+             entrez_id    = as.integer(al$gene_id),
+             stringsAsFactors = FALSE)
+})
+gene_symbols <- local({
+  sy <- AnnotationDbi::toTable(org.Hs.eg.db::org.Hs.egSYMBOL)
+  data.frame(entrez_id = as.integer(sy$gene_id),
+             symbol    = sy$symbol,
+             stringsAsFactors = FALSE)
+})
+# entrez_id is unique; symbol is not quite -- 17 symbols are shared by more than
+# one Entrez id (DEL11P13 and other deletion-syndrome entries, plus HBD, MMD2,
+# RNR1). match() on symbol takes the first row, as mapIds(multiVals = "first")
+# does, so the shared ones resolve identically either way.
+stopifnot(!anyDuplicated(gene_symbols$entrez_id))
+message("gene_aliases: ", nrow(gene_aliases), " alias pairs; ",
+        "gene_symbols: ", nrow(gene_symbols), " Entrez ids")
+usethis::use_data(gene_aliases, overwrite = TRUE, compress = "xz")
+usethis::use_data(gene_symbols, overwrite = TRUE, compress = "xz")
 
 # BED panel of adaptive sampling targets
 grch37_adaptive_sampling_targets = system.file("extdata","adaptive_sampling_targets.grch37.bed",package="GAMBLR.data") %>%

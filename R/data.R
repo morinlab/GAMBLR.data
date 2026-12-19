@@ -364,7 +364,7 @@
 #' Aberrant Somatic Hyper Mutation (ASHM) regions in respect to GRCh37.
 #'
 #' @format ## `grch37_ashm_regions`
-#' A data frame with 129 rows and 6 columns.
+#' A data frame with 133 rows and 6 columns.
 #' \describe{
 #'   \item{chr_name}{Chromsome name.}
 #'   \item{hg19_start}{Start coordinate for region in respect to hg19.}
@@ -381,7 +381,7 @@
 #' Aberrant Somatic Hyper Mutation (ASHM) regions in respect to hg38.
 #'
 #' @format ## `hg38_ashm_regions`
-#' A data frame with 129 rows and 6 columns.
+#' A data frame with 133 rows and 6 columns.
 #' \describe{
 #'   \item{chr_name}{Chromsome name.}
 #'   \item{hg38_start}{Start coordinate for region in respect to hg38.}
@@ -633,22 +633,6 @@
 "lymphoma_genes_mcl_v_latest"
 
 
-#' Sample Data
-#'
-#' Sample data bundled as a list of 3 elements. Metadata (data frame) and sample data from two projections (grch37 and hg38),
-#' Each projection is organized as a list of 3 elements; maf, seg, and bedpe (all data frames).
-#'
-#' @format ## `sample_data`
-#' A list of three elements.
-#' Two elements are lists with three data frames in each list and the last element (metadata) is a data frame.
-#' \describe{
-#'   \item{meta}{A data frame with metadata.}
-#'   \item{grch37}{A list containing 3 data frames; maf, seg, and bedpe. All in respect to grch37.}
-#'   \item{hg38}{A list containing 3 data frames; maf, seg, and bedpe. All in respect to hg38.}
-#' }
-#' @keywords internal
-"sample_data"
-
 
 #' Somatic Hypermutation Locations GRCh37 v0.0
 #'
@@ -772,12 +756,30 @@
 #' @keywords internal
 "somatic_hypermutation_locations_GRCh37_v0.6"
 
+#' Somatic Hypermutation Locations GRCh37 v0.7
+#'
+#' A data frame with somatic hypermutation locations in respect to GRCh37, version 0.7: the curated LLMPP
+#' catalogue (resources/curated/aSHM), from which data-raw/DATASET.R builds every later version.
+#'
+#' @format ## `somatic_hypermutation_locations_GRCh37_v0.7`
+#' A data frame with 133 rows and 6 columns.
+#' \describe{
+#'   \item{chr_name}{Chromsome name.}
+#'   \item{hg19_start}{Start coordinate for region in respect to hg19.}
+#'   \item{hg19_end}{End coordinate for region in respect to hg19.}
+#'   \item{gene}{Gene symbol in Hugo format.}
+#'   \item{region}{Region name.}
+#'   \item{regulatory_comment}{Annotates region with regulatory information.}
+#' }
+#' @keywords internal
+"somatic_hypermutation_locations_GRCh37_v0.7"
+
 #' Somatic Hypermutation Locations GRCh37 Latest
 #'
 #' A data frame with somatic hypermutation locations in respect to GRCh37, the latest version.
 #'
 #' @format ## `somatic_hypermutation_locations_GRCh37_v_latest`
-#' A data frame with 127 rows and 6 columns.
+#' A data frame with 133 rows and 6 columns.
 #' \describe{
 #'   \item{chr_name}{Chromsome name.}
 #'   \item{hg19_start}{Start coordinate for region in respect to hg19.}
@@ -915,12 +917,30 @@
 #' @keywords internal
 "somatic_hypermutation_locations_GRCh38_v0.6"
 
+#' Somatic Hypermutation Locations GRCh38 v0.7
+#'
+#' A data frame with somatic hypermutation locations in respect to GRCh38, version 0.7: the curated LLMPP
+#' catalogue (resources/curated/aSHM), from which data-raw/DATASET.R builds every later version.
+#'
+#' @format ## `somatic_hypermutation_locations_GRCh38_v0.7`
+#' A data frame with 133 rows and 6 columns.
+#' \describe{
+#'   \item{chr_name}{Chromsome name.}
+#'   \item{hg38_start}{Start coordinate for region in respect to hg19.}
+#'   \item{hg38_end}{End coordinate for region in respect to hg19.}
+#'   \item{gene}{Gene symbol in Hugo format.}
+#'   \item{region}{Region name.}
+#'   \item{regulatory_comment}{Annotates region with regulatory information.}
+#' }
+#' @keywords internal
+"somatic_hypermutation_locations_GRCh38_v0.7"
+
 #' Somatic Hypermutation Locations GRCh38 Latest
 #'
 #' A data frame with somatic hypermutation locations in respect to GRCh38, the latest version.
 #'
 #' @format ## `somatic_hypermutation_locations_GRCh38_v_latest`
-#' A data frame with 127 rows and 6 columns.
+#' A data frame with 133 rows and 6 columns.
 #' \describe{
 #'   \item{chr_name}{Chromsome name.}
 #'   \item{hg38_start}{Start coordinate for region in respect to hg19.}
@@ -1067,6 +1087,53 @@
 #' }
 #' @keywords internal
 "gencode_to_symbol"
+
+#' Gene alias to Entrez id map
+#'
+#' Every alias, retired and current gene symbol paired with its Entrez id,
+#' flattened out of org.Hs.eg.db's ALIAS2EG relation when the package data is
+#' built so that resolving a symbol needs no annotation package at run time.
+#' Served by [get_gene_aliases()] and used by [GAMBLR.utils::lookup_gene_ids()].
+#'
+#' Pairs are kept in the order org.Hs.eg.db returns them and are not
+#' deduplicated, so the first row matching an alias is the one
+#' `AnnotationDbi::mapIds(multiVals = "first")` would give. `alias_symbol` is
+#' therefore not unique: an alias can name more than one gene.
+#'
+#' Deliberately separate from [gene_symbols]. The two mirror different
+#' org.Hs.eg.db relations, and about 0.4% of current symbols are also an alias of
+#' a different gene (`RPS12` is an alias of MRPS12, `LRP10` of LRP4, `TRPM2` of
+#' CLU), so merging them into one table resolves those to the wrong gene.
+#'
+#' @format ## `gene_aliases`
+#' A data frame with 264810 rows and 2 columns
+#' \describe{
+#'   \item{alias_symbol}{Alias, retired or current gene symbol. Not unique.}
+#'   \item{entrez_id}{Entrez gene id, as an integer.}
+#' }
+#' @keywords internal
+"gene_aliases"
+
+#' Entrez id to current symbol map
+#'
+#' Each Entrez gene id with its current HGNC symbol, from org.Hs.eg.db's SYMBOL
+#' relation, taken when the package data is built. Answers Entrez to symbol and,
+#' matched the other way, symbol to Entrez. Used by
+#' [GAMBLR.utils::lookup_gene_ids()] and joined in by [get_gene_aliases()].
+#'
+#' `entrez_id` is unique. `symbol` very nearly is: 17 symbols are shared by more
+#' than one Entrez id, mostly deletion-syndrome entries such as `DEL11P13`, plus
+#' `HBD`, `MMD2` and `RNR1`. Matching on symbol takes the first, as
+#' `AnnotationDbi::mapIds(multiVals = "first")` does.
+#'
+#' @format ## `gene_symbols`
+#' A data frame with 191179 rows and 2 columns
+#' \describe{
+#'   \item{entrez_id}{Entrez gene id, as an integer. Unique.}
+#'   \item{symbol}{Current HGNC symbol.}
+#' }
+#' @keywords internal
+"gene_symbols"
 
 #' miRNAs target locations in grch37 genome build.
 #'

@@ -26,6 +26,8 @@ if (getRversion() >= "2.15.1") {
     "name", "pair_status", "pathology", "patient_id", "region",
     "row_id", "sample_id", "seq_type", "start", "t_alt_count",
     "tumour_sample_id", "window_end", "window_start",
-    "study", "Pipeline", "elem"
+    "study", "Pipeline", "elem",
+    "citekey", "citation", "pmid", "entity", "tier", "mutation_effect",
+    "effect_citekey", "effect_pmid"
   ))
 }

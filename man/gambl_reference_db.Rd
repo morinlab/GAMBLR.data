@@ -17,7 +17,8 @@ A DBIConnection.
 \description{
 Returns a (cached) read-only DBI connection to the normalized
 SQLite reference database built from the LLMPP curated gene lists. This is the
-shared backing store used by \code{\link[=get_genes]{get_genes()}} (and intended for the Lymphopedia
+shared backing store used by \code{\link[=get_genes]{get_genes()}}, \code{\link[=get_gene_evidence]{get_gene_evidence()}} and
+\code{\link[=get_citations]{get_citations()}} (and intended for the Lymphopedia
 wiki / data API), replacing the versioned \verb{lymphoma_genes_*} .rda objects.
 }
 \details{
@@ -28,14 +29,20 @@ bundled inside the package (\code{inst/extdata/gambl_reference.db}).
 \section{Table reference}{
 \tabular{lll}{
    Table \tab Grain \tab Key columns \cr
-   \code{gene_entity} \tab one row per gene x lymphoma entity \tab \verb{gene, ensembl_gene_id, entity, tier, ashm, qc, citekey, pmid, mutation_effect, extra} (JSON of entity-specific fields), \code{source_version} \cr
+   \code{gene_entity} \tab one row per gene x lymphoma entity \tab \verb{gene, ensembl_gene_id, entity, tier, ashm, qc, citekey, pmid} (the supporting study), \verb{mutation_effect, effect_citekey, effect_pmid} (the study supporting the effect), \code{extra} (JSON of entity-specific fields), \code{source_version} \cr
+   \code{citations} \tab one row per supporting study \tab \verb{citekey, pmid, date, methodology, n_tumour_normal, n_unpaired_tumours, n_cell_lines, citation} (full reference), \code{source_version} \cr
    \code{ashm_regions} \tab one row per gene x aSHM region x genome build \tab \verb{gene, chrom, start, end, region, regulatory_comment, build, source_version} \cr
+   \code{classifier_genes} \tab one row per classifier feature that names a gene (LymphGen, DLBClass; from GAMBLR.utils' classifier tables) \tab \verb{classifier, gene, feature, data_type} (ssm, cnv or sv), \code{subgroup} (the LymphGen subgroup; NA for DLBClass), \code{classifier_feature} \cr
+   \code{hit_rules} \tab one row per tier cut-off (\code{max_tier} 1 or 2) x gene x entity (\code{"*"}: the default for entities without a curated list), derived from the tables above at build time \tab \verb{role, role_source, role_evidence, rule_all, rule_conservative, role_inferred, rule_conservative_inferred}; applied by GAMBLR.utils \code{apply_hit_rules()} \cr
+   \code{pathways} \tab one row per gene x pathway (LLMPP \code{pathways.tsv}): genes grouped into pathways and modules by function, for pathway figures \tab \verb{pathway, slug, module, position, gene, protein, citekey, pmid, notes} \cr
+   \code{pathway_edges} \tab one row per directed edge between genes of a pathway (LLMPP \code{pathway_edges.tsv}); an endpoint that isn't a member of that pathway is a context node (drawn, never counted) \tab \verb{edge_id, pathway, slug, source, target, effect} (activates, inhibits or binds), \verb{mechanism, context_entities} (provenance only), \verb{evidence, citekey, pmid, notes} \cr
+   \code{pathway_references} \tab one row per pathway x review (LLMPP \code{pathway_references.tsv}): the reviews a pathway's membership follows as a whole \tab \verb{slug, scope, citekey, pmid, notes} \cr
    \code{build_info} \tab key/value \tab provenance: \code{source} (LLMPP resources/curated), \code{source_version}, \code{built_at}, \code{builder} \cr
 }
 
 
-\code{gene_entity$entity} takes values like \code{"DLBCL"}, \code{"BL"}, \code{"FL"}, \code{"PMBL"},
-\code{"MCL"}, \code{"MZL"}; \code{tier} is \code{1} (high-confidence), \code{2} (lower-confidence), or
+\code{gene_entity$entity} takes values like \code{"DLBCL"}, \code{"BL"}, \code{"FL"}, \code{"PMBCL"},
+\code{"MCL"}, \code{"MZL"}, \code{"cHL"}; \code{tier} is \code{1} (high-confidence), \code{2} (lower-confidence), or
 \code{3} (retired). \code{ashm_regions$build} is \code{"grch37"} or \code{"hg38"}.
 }
 

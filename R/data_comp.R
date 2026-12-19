@@ -78,13 +78,14 @@ get_genes <- function(
     }
 
     con <- gambl_reference_db()
-    entities_u <- toupper(entities)
 
     available <- dplyr::tbl(con, "gene_entity") %>%
         dplyr::distinct(entity) %>%
         dplyr::pull(entity)
 
-    missing_sets <- setdiff(entities_u, available)
+    # match entity names case-insensitively ("chl" and "CHL" both mean "cHL")
+    entities_u <- available[match(toupper(entities), toupper(available))]
+    missing_sets <- entities[is.na(entities_u)]
     if (length(missing_sets) > 0) {
         warning(
             paste(
@@ -93,8 +94,8 @@ get_genes <- function(
                 "is not available and will not be returned."
             )
         )
-        entities_u <- intersect(entities_u, available)
     }
+    entities_u <- unique(entities_u[!is.na(entities_u)])
 
     dat <- dplyr::tbl(con, "gene_entity") %>%
         dplyr::filter(entity %in% entities_u, tier %in% keep_tiers) %>%
@@ -246,7 +247,7 @@ get_mapped_colours <- function(
 #'
 #' @return A data frame or named character vector of colour Hex codes.
 #'
-#' @import dplyr ggplot2 tidyr
+#' @import dplyr tidyr
 #'
 #' @examples
 #' \dontrun{
@@ -328,6 +329,7 @@ get_colours <- function(
             print(p)
 
         } else if (!missing(this_group)) {
+            need_ggplot2()
             this_group_df <- GAMBLR.data::colour_codes %>%
                 dplyr::filter(
                     group == this_group
@@ -337,30 +339,31 @@ get_colours <- function(
             names(allcols) <- this_group_df$name
 
             p <- this_group_df %>%
-                ggplot(
-                    aes(
+                ggplot2::ggplot(
+                    ggplot2::aes(
                         x = name,
                         fill = name,
                         y = 1
                     )
                 ) +
-                geom_col() +
-                theme(
+                ggplot2::geom_col() +
+                ggplot2::theme(
                     legend.position = "none"
                 ) +
-                facet_wrap(
+                ggplot2::facet_wrap(
                     ~category,
                     scales = "free_y"
                 ) +
-                scale_fill_manual(
+                ggplot2::scale_fill_manual(
                     values = allcols
                 ) +
-                coord_flip()
+                ggplot2::coord_flip()
 
             print(p)
 
             return()
         } else if (!missing(this_category)) {
+            need_ggplot2()
             this_category_df <- GAMBLR.data::colour_codes %>%
                 dplyr::filter(
                     category == this_category
@@ -386,25 +389,25 @@ get_colours <- function(
                 dplyr::filter(
                     category == this_category
                 ) %>%
-                ggplot(
-                    aes(
+                ggplot2::ggplot(
+                    ggplot2::aes(
                         x = name,
                         fill = name,
                         y = 1
                     )
                 ) +
-                geom_col() +
-                theme(
+                ggplot2::geom_col() +
+                ggplot2::theme(
                     legend.position = "none"
                 ) +
-                facet_wrap(
+                ggplot2::facet_wrap(
                     ~group,
                     scales = "free_y"
                 ) +
-                scale_fill_manual(
+                ggplot2::scale_fill_manual(
                     values = allcols
                 ) +
-                coord_flip()
+                ggplot2::coord_flip()
 
             print(p)
             return()
@@ -445,4 +448,14 @@ get_colours <- function(
         return(allcols)
     }
     return(colour_list)
+}
+
+# The colour overviews are the only thing in GAMBLR.data that draws, so ggplot2 is a
+# Suggests rather than an Import: everything else here works without it.
+need_ggplot2 <- function() {
+  if (!requireNamespace("ggplot2", quietly = TRUE)) {
+    stop("Showing the available colours needs the ggplot2 package: install.packages(\"ggplot2\")",
+         call. = FALSE)
+  }
+  invisible(TRUE)
 }
